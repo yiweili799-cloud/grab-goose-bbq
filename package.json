@@ -1,0 +1,28 @@
+{
+  "name": "grab-goose-bbq",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yiweili799-cloud/grab-goose-bbq.git"
+  },
+  "keywords": [],
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/yiweili799-cloud/grab-goose-bbq/issues"
+  },
+  "homepage": "https://github.com/yiweili799-cloud/grab-goose-bbq#readme",
+  "dependencies": {
+    "cannon-es": "^0.20.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  }
+}

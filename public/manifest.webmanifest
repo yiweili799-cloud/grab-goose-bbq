@@ -1,0 +1,10 @@
+{
+  "name": "抓大鹅 · 烧烤摊",
+  "short_name": "抓大鹅",
+  "description": "烧烤摊主题 3D 物理堆叠三消小游戏，适配手机与 iPad",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#d8cfc2",
+  "theme_color": "#d8cfc2"
+}

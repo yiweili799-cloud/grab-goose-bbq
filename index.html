@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="抓大鹅" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#9c9a92" />
+  <meta name="description" content="抓大鹅烧烤摊主题 3D 物理堆叠三消小游戏，适配手机与 iPad，点击即可开玩！" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff8a24'/%3E%3Ccircle cx='34' cy='38' r='17' fill='%23ffffff'/%3E%3Cpath d='M28 32c-4-9-2-18 4-19s8 4 8 10' fill='none' stroke='%23ffffff' stroke-width='9' stroke-linecap='round'/%3E%3Ccircle cx='34' cy='15' r='7' fill='%23ffffff'/%3E%3Cpath d='M27 15l-9 3 9 3z' fill='%23ff5722'/%3E%3Ccircle cx='32' cy='14' r='2' fill='%23222'/%3E%3C/svg%3E" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <title>抓大鹅 · 烧烤摊</title>
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas" aria-label="抓大鹅 3D 烧烤炉游戏画面"></canvas>
+
+    <!-- Flying item trails & puff smoke VFX layer -->
+    <div id="fx-layer" aria-hidden="true"></div>
+
+    <!-- Top HUD matching reference video -->
+    <header class="hud-top">
+      <div class="hud-left">
+        <button id="btn-pause" class="round-btn" aria-label="暂停游戏" title="暂停">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+            <rect x="6" y="4.5" width="4.4" height="15" rx="2.2"></rect>
+            <rect x="13.6" y="4.5" width="4.4" height="15" rx="2.2"></rect>
+          </svg>
+        </button>
+      </div>
+
+      <div id="timer-pill" class="timer-pill" aria-live="polite">
+        <span class="alarm-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="32" height="32">
+            <!-- Bell ears -->
+            <circle cx="8" cy="7.5" r="4.2" fill="#f39c12" stroke="#5b2d0c" stroke-width="2.2"/>
+            <circle cx="24" cy="7.5" r="4.2" fill="#f39c12" stroke="#5b2d0c" stroke-width="2.2"/>
+            <!-- Clock body -->
+            <circle cx="16" cy="17.5" r="11" fill="#ff7043" stroke="#5b2d0c" stroke-width="2.3"/>
+            <circle cx="16" cy="17.5" r="7.8" fill="#fffaf0"/>
+            <!-- Hands -->
+            <path d="M16 12.2v5.4l3.5 2.2" fill="none" stroke="#5b2d0c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span id="timer-text" class="timer-text">10:00</span>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-sound" class="round-btn small" aria-label="切换声音" title="音效开关">
+          <svg id="icon-sound-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"></polygon>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+            <path d="M18.8 5.8a9 9 0 0 1 0 12.4"></path>
+          </svg>
+          <svg id="icon-sound-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" hidden>
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"></polygon>
+            <line x1="22" y1="9" x2="16" y2="15"></line>
+            <line x1="16" y1="9" x2="22" y2="15"></line>
+          </svg>
+        </button>
+        <button id="btn-restart-top" class="round-btn small" aria-label="重新开始" title="重开本关">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Minimal floating sub-status chip -->
+    <div class="status-ribbon" aria-live="polite">
+      <span id="remain-chip" class="mini-chip">剩余 0</span>
+      <span id="score-chip" class="mini-chip gold">0 分</span>
+    </div>
+
+    <!-- Floating toast notification -->
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- Bottom Tray + Power-up Buttons matching reference video -->
+    <footer class="hud-bottom">
+      <div class="tray-frame">
+        <div id="slots-bar" class="slots-bar" role="list" aria-label="消除槽位">
+          <div class="slot-cell" data-idx="0"></div>
+          <div class="slot-cell" data-idx="1"></div>
+          <div class="slot-cell" data-idx="2"></div>
+          <div class="slot-cell" data-idx="3"></div>
+          <div class="slot-cell" data-idx="4"></div>
+          <div class="slot-cell" data-idx="5"></div>
+          <div class="slot-cell" data-idx="6"></div>
+        </div>
+      </div>
+
+      <div class="powerup-row">
+        <button id="btn-remove" class="power-btn green" aria-label="移出道具">
+          <span class="power-badge" id="badge-remove">2</span>
+          <span class="power-icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="38" height="38">
+              <path d="M18 11L6 22l12 11v-7h12c5.5 0 8.5 3 8.5 7.5 0 1.4-.3 2.5-.8 3.5 3.6-2.4 5.8-6.4 5.8-11.2 0-8-5.4-13.8-14-13.8H18v-1z"
+                fill="#ffe548" stroke="#2d6e09" stroke-width="3" stroke-linejoin="round"/>
+              <path d="M18 13L8.5 22 18 30.5" fill="none" stroke="#fff9c4" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+            </svg>
+          </span>
+          <span class="power-label">移出</span>
+        </button>
+
+        <button id="btn-magnet" class="power-btn blue" aria-label="凑齐道具">
+          <span class="power-badge" id="badge-magnet">2</span>
+          <span class="power-icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="38" height="38">
+              <path d="M11 12h9v13c0 3 1.8 4.8 4 4.8s4-1.8 4-4.8V12h9v13c0 8.2-5.4 13.5-13 13.5S11 33.2 11 25V12z"
+                fill="#ff4d42" stroke="#084c82" stroke-width="3" stroke-linejoin="round"/>
+              <rect x="11" y="9" width="9" height="7" rx="1.5" fill="#e8f4fc" stroke="#084c82" stroke-width="2.6"/>
+              <rect x="28" y="9" width="9" height="7" rx="1.5" fill="#e8f4fc" stroke="#084c82" stroke-width="2.6"/>
+            </svg>
+          </span>
+          <span class="power-label">凑齐</span>
+        </button>
+
+        <button id="btn-shuffle" class="power-btn orange" aria-label="打乱道具">
+          <span class="power-badge" id="badge-shuffle">2</span>
+          <span class="power-icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="38" height="38">
+              <path d="M14 27c2-7 8-12 16-12M34 22c-2 8-8 14-16 14" fill="none" stroke="#fff3c4" stroke-width="3.2" stroke-linecap="round"/>
+              <circle cx="24" cy="14" r="6.2" fill="#e678ff" stroke="#6f1d8c" stroke-width="2.6"/>
+              <circle cx="14" cy="30" r="6.2" fill="#c354ff" stroke="#6f1d8c" stroke-width="2.6"/>
+              <circle cx="34" cy="30" r="6.2" fill="#ff66c4" stroke="#6f1d8c" stroke-width="2.6"/>
+              <circle cx="22.5" cy="12" r="2" fill="#fff" opacity="0.7"/>
+              <circle cx="12.5" cy="28" r="2" fill="#fff" opacity="0.7"/>
+              <circle cx="32.5" cy="28" r="2" fill="#fff" opacity="0.7"/>
+            </svg>
+          </span>
+          <span class="power-label">打乱</span>
+        </button>
+      </div>
+    </footer>
+
+    <!-- Start Menu Overlay (transparent backdrop shows live 3D BBQ pile!) -->
+    <div id="overlay-menu" class="overlay">
+      <div class="modal-card menu-card">
+        <div class="brand-badge">夜市限定 · 3D 烧烤摊</div>
+        <h1 class="game-title">抓大鹅</h1>
+        <p class="game-subtitle">点出 3 个相同烤物即可消除，<br />找出藏在烤架里的<strong>大白鹅</strong>！</p>
+
+        <div class="level-picker" role="group" aria-label="选择关卡">
+          <button class="level-btn" data-level="0">
+            <span class="lv-name">新手开烤</span>
+            <span class="lv-meta">54 个 · 5 分钟</span>
+          </button>
+          <button class="level-btn active" data-level="1">
+            <span class="lv-name">原味夜市</span>
+            <span class="lv-meta">114 个 · 10 分钟</span>
+          </button>
+          <button class="level-btn" data-level="2">
+            <span class="lv-name">爆满狂欢</span>
+            <span class="lv-meta">150 个 · 10 分钟</span>
+          </button>
+        </div>
+
+        <button id="btn-start" class="cta-btn">开始抓鹅</button>
+        <div class="best-line">最高分：<span id="menu-best">0</span></div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="overlay-pause" class="overlay hidden">
+      <div class="modal-card">
+        <h2 class="modal-title">暂停中</h2>
+        <p class="modal-desc">先扇扇风，休息一下再继续烤～</p>
+        <div class="modal-actions">
+          <button id="btn-resume" class="cta-btn">继续游戏</button>
+          <button id="btn-pause-restart" class="secondary-btn">重开本关</button>
+          <button id="btn-pause-menu" class="secondary-btn ghost">返回选关</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Win Overlay -->
+    <div id="overlay-win" class="overlay hidden">
+      <div class="modal-card">
+        <div class="brand-badge win">通关成功</div>
+        <h2 class="modal-title">抓到大鹅啦！</h2>
+        <div class="stat-grid">
+          <div class="stat-box">
+            <span class="stat-val" id="win-score">0</span>
+            <span class="stat-lbl">本局得分</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-val" id="win-bonus">0</span>
+            <span class="stat-lbl">时间奖励</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-val" id="win-best">0</span>
+            <span class="stat-lbl">历史最高</span>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-next-level" class="cta-btn">挑战下一关</button>
+          <button id="btn-win-restart" class="secondary-btn">再玩一次</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lose Overlay -->
+    <div id="overlay-lose" class="overlay hidden">
+      <div class="modal-card">
+        <div class="brand-badge lose" id="lose-badge">槽位已满</div>
+        <h2 class="modal-title" id="lose-title">差点就抓到了！</h2>
+        <p class="modal-desc" id="lose-desc">还差一点点就能清光烤架，要不要移出 3 个继续抢救一下？</p>
+        <div class="stat-grid two">
+          <div class="stat-box">
+            <span class="stat-val" id="lose-score">0</span>
+            <span class="stat-lbl">当前得分</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-val" id="lose-remain">0</span>
+            <span class="stat-lbl">剩余食材</span>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-rescue" class="cta-btn green">移出急救继续</button>
+          <button id="btn-lose-restart" class="secondary-btn">重新开始</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
