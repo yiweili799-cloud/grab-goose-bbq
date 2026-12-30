@@ -145,17 +145,49 @@ document.querySelectorAll('[data-goose-icon]').forEach((img) => {
 });
 
 let selectedLevel = 1;
+const btnStart = document.getElementById('btn-start');
 const levelBtns = Array.from(document.querySelectorAll('.level-btn'));
+
+function getLevelTotal(cfg) {
+  return Object.values(cfg.groups).reduce((sum, n) => sum + n * 3, 0);
+}
+
+function selectLevel(idx, { playSfx = false } = {}) {
+  selectedLevel = Math.max(0, Math.min(LEVELS.length - 1, idx));
+  const cfg = LEVELS[selectedLevel];
+  levelBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.level) === selectedLevel));
+  btnStart.textContent = `开始第 ${cfg.id} 关 · ${cfg.name}`;
+  remainChip.textContent = `剩余 ${getLevelTotal(cfg)}`;
+  timerText.textContent = formatTime(cfg.timeSeconds);
+  timerPill.classList.remove('urgent');
+  if (playSfx) {
+    try { sound.playPick(1); } catch {}
+  }
+}
+
+selectLevel(selectedLevel);
+
+let lastLevelTapAt = 0;
 levelBtns.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    selectedLevel = Number(btn.dataset.level);
-    levelBtns.forEach((b) => b.classList.toggle('active', b === btn));
-    game.loadLevel(selectedLevel, { stayMenu: true });
-    sound.playPick(1);
-  });
+  const onChoose = (e) => {
+    const now = performance.now();
+    if (now - lastLevelTapAt < 120) return;
+    lastLevelTapAt = now;
+    if (e.type === 'touchend') e.preventDefault();
+    selectLevel(Number(btn.dataset.level), { playSfx: true });
+  };
+  btn.addEventListener('click', onChoose);
+  btn.addEventListener('touchend', onChoose, { passive: false });
 });
 
-document.getElementById('btn-start').addEventListener('click', () => game.startGame(selectedLevel));
+btnStart.addEventListener('click', () => {
+  btnStart.textContent = '正在准备烤架...';
+  // Yield one micro-frame so the button feedback paints immediately before 3D physics settle
+  requestAnimationFrame(() => {
+    game.startGame(selectedLevel);
+    selectLevel(selectedLevel);
+  });
+});
 document.getElementById('btn-pause').addEventListener('click', () => game.togglePause());
 document.getElementById('btn-resume').addEventListener('click', () => game.togglePause());
 document.getElementById('btn-restart-top').addEventListener('click', () => {
@@ -167,11 +199,13 @@ document.getElementById('btn-restart-top').addEventListener('click', () => {
 document.getElementById('btn-pause-restart').addEventListener('click', () => game.restartLevel());
 document.getElementById('btn-pause-menu').addEventListener('click', () => {
   sound.stopBgm();
-  game.loadLevel(selectedLevel, { stayMenu: true });
+  game.state = 'menu';
   syncOverlays('menu');
+  selectLevel(selectedLevel);
 });
 document.getElementById('btn-next-level').addEventListener('click', () => {
   selectedLevel = (selectedLevel + 1) % LEVELS.length;
+  selectLevel(selectedLevel);
   game.startGame(selectedLevel);
 });
 document.getElementById('btn-win-restart').addEventListener('click', () => game.restartLevel());

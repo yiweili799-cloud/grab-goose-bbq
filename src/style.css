@@ -754,13 +754,20 @@ html, body {
   gap: 3px;
   align-items: center;
   color: #684528;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.level-btn > * {
+  pointer-events: none;
 }
 
 .level-btn.active {
-  border-color: #f08218;
-  background: linear-gradient(180deg, #fff5d9 0%, #ffe29f 100%);
-  color: #8c3108;
-  box-shadow: 0 3px 0 #d9821e;
+  border-color: #ea6f0e;
+  background: linear-gradient(180deg, #fff5d4 0%, #ffd982 100%);
+  color: #822905;
+  box-shadow: 0 3.5px 0 #d97816;
+  transform: translateY(-2px) scale(1.03);
 }
 
 .lv-name { font-size: 13px; font-weight: 900; }
