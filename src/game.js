@@ -513,9 +513,11 @@ export class GrabGooseGame {
   }
 
   onFlyerArrived(entry) {
-    if (entry.state === 'matching') return;
+    const idx = this.slots.indexOf(entry);
+    if (idx === -1 || entry.state === 'matching') return;
     entry.state = 'ready';
     sound.playLand();
+    this.cb.onSlotsChange(this.slots, idx);
     this.checkMatches(entry.typeId);
   }
 
