@@ -8,10 +8,13 @@ let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
 const ambientEl = document.getElementById('ambient-bg');
 if (ambientEl) {
   ambientEl.style.backgroundImage =
-    "radial-gradient(circle at 50% 45%, rgba(255, 245, 228, 0.28), rgba(145, 134, 118, 0.62)), url('./sprites/bg_bbq.jpg')";
+    "radial-gradient(circle at 50% 45%, rgba(255, 245, 228, 0.28), rgba(145, 134, 118, 0.62)), url('./sprites/bg_bbq.webp')";
   ambientEl.style.backgroundSize = 'cover';
   ambientEl.style.backgroundPosition = 'center';
 }
+document.querySelectorAll('[data-goose-icon]').forEach((img) => {
+  img.src = ITEM_MAP.goose.icon;
+});
 
 const stageEl = document.getElementById('stage-frame');
 const gameCanvas = document.getElementById('game-canvas');

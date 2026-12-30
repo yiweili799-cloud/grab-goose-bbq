@@ -234,7 +234,7 @@ html, body {
   transform: translateX(-50%);
   width: 100%;
   max-width: 560px;
-  padding: calc(var(--safe-top) + 10px) calc(var(--safe-right) + 14px) 0 calc(var(--safe-left) + 14px);
+  padding: calc(var(--safe-top) + 6px) calc(var(--safe-right) + 12px) 0 calc(var(--safe-left) + 12px);
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -250,8 +250,8 @@ html, body {
 .hud-right { display: flex; justify-content: flex-end; gap: 8px; }
 
 .round-btn {
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   border: 2.5px solid #fff6e0;
   background: linear-gradient(180deg, #fae297 0%, #eab24c 100%);
@@ -318,7 +318,7 @@ html, body {
 
 .status-ribbon {
   position: fixed;
-  top: calc(var(--safe-top) + 60px);
+  top: calc(var(--safe-top) + 52px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;

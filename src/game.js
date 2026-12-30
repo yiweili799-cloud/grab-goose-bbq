@@ -2,19 +2,20 @@
 // Eliminates ALL iOS Safari / WebKit overlapping DOM/filter layer corruption glitches!
 
 import { sound } from './audio.js';
+import { SPRITE_DATA } from './sprites.js';
 
 export const ITEMS = [
-  { id: 'goose', label: '大白鹅', size: 0.215, radius: 0.098, icon: './sprites/goose.png' },
-  { id: 'chicken', label: '烤全鸡', size: 0.235, radius: 0.105, icon: './sprites/chicken.png' },
-  { id: 'corn', label: '烤玉米', size: 0.215, radius: 0.095, icon: './sprites/corn.png' },
-  { id: 'lobster', label: '小龙虾', size: 0.230, radius: 0.102, icon: './sprites/lobster.png' },
-  { id: 'sausage', label: '烤香肠', size: 0.198, radius: 0.088, icon: './sprites/sausage.png' },
-  { id: 'skewer', label: '羊肉串', size: 0.220, radius: 0.090, icon: './sprites/skewer.png' },
-  { id: 'drumstick', label: '大鸡腿', size: 0.205, radius: 0.092, icon: './sprites/drumstick.png' },
-  { id: 'rib', label: '烤排骨', size: 0.225, radius: 0.100, icon: './sprites/rib.png' },
-  { id: 'mushroom', label: '烤香菇', size: 0.188, radius: 0.088, icon: './sprites/mushroom.png' },
-  { id: 'potato', label: '烤红薯', size: 0.212, radius: 0.094, icon: './sprites/potato.png' },
-  { id: 'meatball', label: '烤丸串', size: 0.212, radius: 0.089, icon: './sprites/meatball.png' },
+  { id: 'goose', label: '大白鹅', size: 0.215, radius: 0.098, icon: SPRITE_DATA.goose },
+  { id: 'chicken', label: '烤全鸡', size: 0.235, radius: 0.105, icon: SPRITE_DATA.chicken },
+  { id: 'corn', label: '烤玉米', size: 0.215, radius: 0.095, icon: SPRITE_DATA.corn },
+  { id: 'lobster', label: '小龙虾', size: 0.230, radius: 0.102, icon: SPRITE_DATA.lobster },
+  { id: 'sausage', label: '烤香肠', size: 0.198, radius: 0.088, icon: SPRITE_DATA.sausage },
+  { id: 'skewer', label: '羊肉串', size: 0.220, radius: 0.090, icon: SPRITE_DATA.skewer },
+  { id: 'drumstick', label: '大鸡腿', size: 0.205, radius: 0.092, icon: SPRITE_DATA.drumstick },
+  { id: 'rib', label: '烤排骨', size: 0.225, radius: 0.100, icon: SPRITE_DATA.rib },
+  { id: 'mushroom', label: '烤香菇', size: 0.188, radius: 0.088, icon: SPRITE_DATA.mushroom },
+  { id: 'potato', label: '烤红薯', size: 0.212, radius: 0.094, icon: SPRITE_DATA.potato },
+  { id: 'meatball', label: '烤丸串', size: 0.212, radius: 0.089, icon: SPRITE_DATA.meatball },
 ];
 
 export const ITEM_MAP = Object.fromEntries(ITEMS.map((t) => [t.id, t]));
@@ -56,69 +57,79 @@ const MAX_SLOTS = 7;
 const GROUPS_PER_REWARD = 10;
 
 // Pre-bake bright, dimmed (occluded), and gold-highlighted offscreen sprite canvases
-// Zero runtime ctx.filter usage -> 100% immune to iOS Safari/WKWebView bugs!
+// Wrapped in try/catch so even quirky mobile browsers always fall back cleanly to raw sprites!
 function bakeSpriteVariants(img) {
   const S = 180;
   const pad = 18;
   const full = S + pad * 2;
 
-  const make = (mode) => {
-    const c = document.createElement('canvas');
-    c.width = full;
-    c.height = full;
-    const ctx = c.getContext('2d');
+  try {
+    const make = (mode) => {
+      const c = document.createElement('canvas');
+      c.width = full;
+      c.height = full;
+      const ctx = c.getContext('2d');
+      if (!ctx) return img;
 
-    if (mode === 'free') {
-      ctx.shadowColor = 'rgba(26, 12, 4, 0.52)';
-      ctx.shadowBlur = 10;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 5;
-      ctx.drawImage(img, pad, pad, S, S);
-    } else if (mode === 'glow') {
-      // Soft golden halo for pressed / hint items
-      const glow = document.createElement('canvas');
-      glow.width = full;
-      glow.height = full;
-      const gctx = glow.getContext('2d');
-      gctx.drawImage(img, pad, pad, S, S);
-      gctx.globalCompositeOperation = 'source-in';
-      gctx.fillStyle = '#ffe038';
-      gctx.fillRect(0, 0, full, full);
+      if (mode === 'free') {
+        ctx.shadowColor = 'rgba(26, 12, 4, 0.52)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 5;
+        ctx.drawImage(img, pad, pad, S, S);
+      } else if (mode === 'glow') {
+        const glow = document.createElement('canvas');
+        glow.width = full;
+        glow.height = full;
+        const gctx = glow.getContext('2d');
+        gctx.drawImage(img, pad, pad, S, S);
+        gctx.globalCompositeOperation = 'source-in';
+        gctx.fillStyle = '#ffe038';
+        gctx.fillRect(0, 0, full, full);
 
-      ctx.shadowColor = '#ffb300';
-      ctx.shadowBlur = 16;
-      for (const [ox, oy] of [[-4, 0], [4, 0], [0, -4], [0, 4], [-3, -3], [3, 3], [-3, 3], [3, -3]]) {
-        ctx.drawImage(glow, ox, oy);
+        ctx.shadowColor = '#ffb300';
+        ctx.shadowBlur = 16;
+        for (const [ox, oy] of [[-4, 0], [4, 0], [0, -4], [0, 4], [-3, -3], [3, 3], [-3, 3], [3, -3]]) {
+          ctx.drawImage(glow, ox, oy);
+        }
+        ctx.shadowBlur = 0;
+        ctx.drawImage(img, pad, pad, S, S);
+      } else if (mode === 'blocked') {
+        const mask = document.createElement('canvas');
+        mask.width = full;
+        mask.height = full;
+        const mctx = mask.getContext('2d');
+        mctx.drawImage(img, pad, pad, S, S);
+        mctx.globalCompositeOperation = 'source-atop';
+        mctx.fillStyle = 'rgba(26, 16, 10, 0.50)';
+        mctx.fillRect(0, 0, full, full);
+
+        ctx.shadowColor = 'rgba(15, 6, 2, 0.35)';
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetY = 2;
+        ctx.drawImage(mask, 0, 0);
       }
-      ctx.shadowBlur = 0;
-      ctx.drawImage(img, pad, pad, S, S);
-    } else if (mode === 'blocked') {
-      // Warm softly dimmed shadow sprite for occluded lower layers (no ctx.filter!)
-      const mask = document.createElement('canvas');
-      mask.width = full;
-      mask.height = full;
-      const mctx = mask.getContext('2d');
-      mctx.drawImage(img, pad, pad, S, S);
-      mctx.globalCompositeOperation = 'source-atop';
-      mctx.fillStyle = 'rgba(26, 16, 10, 0.50)';
-      mctx.fillRect(0, 0, full, full);
+      return c;
+    };
 
-      ctx.shadowColor = 'rgba(15, 6, 2, 0.35)';
-      ctx.shadowBlur = 4;
-      ctx.shadowOffsetY = 2;
-      ctx.drawImage(mask, 0, 0);
-    }
-    return c;
-  };
-
-  return {
-    raw: img,
-    free: make('free'),
-    blocked: make('blocked'),
-    glow: make('glow'),
-    full,
-    innerRatio: S / full,
-  };
+    return {
+      raw: img,
+      free: make('free'),
+      blocked: make('blocked'),
+      glow: make('glow'),
+      innerRatio: S / full,
+      fallback: false,
+    };
+  } catch {
+    return {
+      raw: img,
+      free: img,
+      blocked: img,
+      glow: img,
+      innerRatio: 1,
+      fallback: true,
+    };
+  }
 }
 
 function generateLayerPositions(count, layerIdx) {
@@ -205,30 +216,25 @@ export class GrabGooseGame {
 
     this.bindEvents();
     this.resize();
-    this.preloadSprites().then(() => {
-      this.assetsReady = true;
-      this.loadLevel(this.levelIndex, { stayMenu: true });
-    });
+    this.loadLevel(this.levelIndex, { stayMenu: true });
+    this.preloadSprites();
 
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
   }
 
-  async preloadSprites() {
-    await Promise.all(
-      ITEMS.map(
-        (item) =>
-          new Promise((resolve) => {
-            const img = new Image();
-            img.onload = () => {
-              this.sprites[item.id] = bakeSpriteVariants(img);
-              resolve();
-            };
-            img.onerror = () => resolve();
-            img.src = item.icon;
-          })
-      )
-    );
+  preloadSprites() {
+    ITEMS.forEach((item) => {
+      const img = new Image();
+      img.onload = () => {
+        this.sprites[item.id] = bakeSpriteVariants(img);
+      };
+      img.onerror = () => {};
+      img.src = item.icon;
+      if (img.complete && img.naturalWidth > 0) {
+        this.sprites[item.id] = bakeSpriteVariants(img);
+      }
+    });
   }
 
   resize() {
@@ -908,18 +914,18 @@ export class GrabGooseGame {
   }
 
   renderGrillCanvas(dt, elapsed) {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && (Math.abs(rect.width - this.width) > 1 || Math.abs(rect.height - this.height) > 1)) {
+      this.resize();
+    }
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
-    if (!this.assetsReady) return;
 
     const active = this.items
       .filter((i) => !i.removed && !i.inStaging)
       .sort((a, b) => a.z - b.z);
 
     for (const item of active) {
-      const sp = this.sprites[item.typeId];
-      if (!sp) continue;
-
       // Smooth animations
       item.scale += (item.scaleTarget - item.scale) * Math.min(1, dt * 18);
 
@@ -946,6 +952,17 @@ export class GrabGooseGame {
 
       const cx = item.x * this.width + item.shakeX;
       const cy = item.y * this.height + item.tossY;
+      const sp = this.sprites[item.typeId];
+      if (!sp) {
+        // Tiny warm placeholder circle only during the few ms a sprite is still decoding
+        const r = item.baseSize * this.width * 0.34;
+        ctx.fillStyle = item.blocked ? 'rgba(92, 62, 38, 0.55)' : 'rgba(255, 198, 92, 0.85)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+
       const drawW = (item.baseSize * this.width * item.scale) / sp.innerRatio;
 
       let imgToDraw = item.blocked ? sp.blocked : sp.free;
@@ -956,6 +973,9 @@ export class GrabGooseGame {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(item.rot + extraRot);
+      if (sp.fallback && item.blocked) {
+        ctx.globalAlpha = 0.55;
+      }
       ctx.drawImage(imgToDraw, -drawW / 2, -drawW / 2, drawW, drawW);
       ctx.restore();
     }
