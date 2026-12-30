@@ -20,5 +20,9 @@
   "homepage": "https://github.com/yiweili799-cloud/grab-goose-bbq#readme",
   "devDependencies": {
     "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "cannon-es": "^0.20.0",
+    "three": "^0.188.0"
   }
 }

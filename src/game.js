@@ -1,42 +1,40 @@
-// High-performance Retina 2D Canvas engine for 抓大鹅 · 烧烤摊
-// Eliminates ALL iOS Safari / WebKit overlapping DOM/filter layer corruption glitches!
+// True 3D rolling physics engine (Three.js + cannon-es) for 抓大鹅 · 烧烤摊
+// Thick rounded pillowy 3D meshes built directly from HD food sprites:
+// - Real 3D rolling, tumbling, bouncing, and swipe-to-stir!
+// - Zero drop shadows & zero occlusion dimming!
+// - Tap ANY visible exposed 3D item directly with anti-mistap drag protection!
 
+import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
 import { sound } from './audio.js';
+import { ITEM_DEFS, ITEM_MAP, buildAllFoodPrototypes } from './mesh3d.js';
 import { SPRITE_DATA } from './sprites.js';
 
-export const ITEMS = [
-  { id: 'goose', label: '大白鹅', size: 0.215, radius: 0.098, icon: SPRITE_DATA.goose },
-  { id: 'chicken', label: '烤全鸡', size: 0.235, radius: 0.105, icon: SPRITE_DATA.chicken },
-  { id: 'corn', label: '烤玉米', size: 0.215, radius: 0.095, icon: SPRITE_DATA.corn },
-  { id: 'lobster', label: '小龙虾', size: 0.230, radius: 0.102, icon: SPRITE_DATA.lobster },
-  { id: 'sausage', label: '烤香肠', size: 0.198, radius: 0.088, icon: SPRITE_DATA.sausage },
-  { id: 'skewer', label: '羊肉串', size: 0.220, radius: 0.090, icon: SPRITE_DATA.skewer },
-  { id: 'drumstick', label: '大鸡腿', size: 0.205, radius: 0.092, icon: SPRITE_DATA.drumstick },
-  { id: 'rib', label: '烤排骨', size: 0.225, radius: 0.100, icon: SPRITE_DATA.rib },
-  { id: 'mushroom', label: '烤香菇', size: 0.188, radius: 0.088, icon: SPRITE_DATA.mushroom },
-  { id: 'potato', label: '烤红薯', size: 0.212, radius: 0.094, icon: SPRITE_DATA.potato },
-  { id: 'meatball', label: '烤丸串', size: 0.212, radius: 0.089, icon: SPRITE_DATA.meatball },
-];
+export const ITEMS = ITEM_DEFS.map((d) => ({
+  ...d,
+  icon: SPRITE_DATA[d.id],
+}));
 
-export const ITEM_MAP = Object.fromEntries(ITEMS.map((t) => [t.id, t]));
+export const ITEM_ICON_MAP = Object.fromEntries(ITEMS.map((i) => [i.id, i.icon]));
+export { ITEM_MAP };
 
 export const LEVELS = [
   {
     id: 1,
     name: '热身开烤',
     timeSeconds: 240,
-    layers: 5,
-    groups: { goose: 2, chicken: 3, corn: 3, lobster: 3, sausage: 3, skewer: 3, mushroom: 3, potato: 2 },
+    // 16 groups * 3 = 48 items
+    groups: { goose: 2, chicken: 2, corn: 2, lobster: 2, sausage: 2, skewer: 2, mushroom: 2, potato: 2 },
     powerups: { remove: 1, magnet: 1, shuffle: 1 },
   },
   {
     id: 2,
     name: '烧烤地狱',
     timeSeconds: 480,
-    layers: 6,
+    // 33 groups * 3 = 99 items
     groups: {
-      goose: 3, chicken: 5, corn: 5, lobster: 5, sausage: 5,
-      skewer: 6, drumstick: 6, rib: 5, mushroom: 5, potato: 5, meatball: 5,
+      goose: 3, chicken: 3, corn: 3, lobster: 3, sausage: 3,
+      skewer: 3, drumstick: 3, rib: 3, mushroom: 3, potato: 3, meatball: 3,
     },
     powerups: { remove: 1, magnet: 1, shuffle: 1 },
   },
@@ -44,10 +42,10 @@ export const LEVELS = [
     id: 3,
     name: '终极鹅王',
     timeSeconds: 600,
-    layers: 8,
+    // 44 groups * 3 = 132 items
     groups: {
-      goose: 4, chicken: 7, corn: 7, lobster: 7, sausage: 7,
-      skewer: 8, drumstick: 8, rib: 7, mushroom: 7, potato: 7, meatball: 8,
+      goose: 4, chicken: 4, corn: 4, lobster: 4, sausage: 4,
+      skewer: 4, drumstick: 4, rib: 4, mushroom: 4, potato: 4, meatball: 4,
     },
     powerups: { remove: 1, magnet: 1, shuffle: 1 },
   },
@@ -56,126 +54,13 @@ export const LEVELS = [
 const MAX_SLOTS = 7;
 const GROUPS_PER_REWARD = 10;
 
-// Pre-bake clean shadowless sprite, subtle golden selection glow, and 64x64 alpha hit-test mask
-// Zero drop shadows & zero dimmed occluded overlays -> every exposed piece is crisp and bright!
-const MASK_SIZE = 64;
-
-function bakeSpriteVariants(img) {
-  const S = 180;
-  const pad = 18;
-  const full = S + pad * 2;
-
-  let alphaMask = null;
-  try {
-    const mc = document.createElement('canvas');
-    mc.width = MASK_SIZE;
-    mc.height = MASK_SIZE;
-    const mctx = mc.getContext('2d');
-    if (mctx) {
-      mctx.drawImage(img, 0, 0, MASK_SIZE, MASK_SIZE);
-      const data = mctx.getImageData(0, 0, MASK_SIZE, MASK_SIZE).data;
-      alphaMask = new Uint8Array(MASK_SIZE * MASK_SIZE);
-      for (let i = 0; i < MASK_SIZE * MASK_SIZE; i++) {
-        alphaMask[i] = data[i * 4 + 3];
-      }
-    }
-  } catch {
-    alphaMask = null;
-  }
-
-  try {
-    const makeClean = () => {
-      const c = document.createElement('canvas');
-      c.width = full;
-      c.height = full;
-      const ctx = c.getContext('2d');
-      if (!ctx) return img;
-      ctx.drawImage(img, pad, pad, S, S);
-      return c;
-    };
-
-    const makeGlow = () => {
-      const c = document.createElement('canvas');
-      c.width = full;
-      c.height = full;
-      const ctx = c.getContext('2d');
-      if (!ctx) return img;
-
-      const glow = document.createElement('canvas');
-      glow.width = full;
-      glow.height = full;
-      const gctx = glow.getContext('2d');
-      gctx.drawImage(img, pad, pad, S, S);
-      gctx.globalCompositeOperation = 'source-in';
-      gctx.fillStyle = '#ffe038';
-      gctx.fillRect(0, 0, full, full);
-
-      for (const [ox, oy] of [[-5, 0], [5, 0], [0, -5], [0, 5], [-3.5, -3.5], [3.5, 3.5], [-3.5, 3.5], [3.5, -3.5]]) {
-        ctx.drawImage(glow, ox, oy);
-      }
-      ctx.drawImage(img, pad, pad, S, S);
-      return c;
-    };
-
-    return {
-      raw: img,
-      free: makeClean(),
-      glow: makeGlow(),
-      alphaMask,
-      innerRatio: S / full,
-      fallback: false,
-    };
-  } catch {
-    return {
-      raw: img,
-      free: img,
-      glow: img,
-      alphaMask,
-      innerRatio: 1,
-      fallback: true,
-    };
-  }
-}
-
-function generateLayerPositions(count, layerIdx) {
-  const positions = [];
-  const cols = layerIdx % 2 === 0 ? 5 : 4;
-  const rows = layerIdx % 2 === 0 ? 4 : 3;
-  const padX = layerIdx % 2 === 0 ? 0.14 : 0.19;
-  const padY = layerIdx % 2 === 0 ? 0.21 : 0.26;
-  const stepX = cols > 1 ? (1 - padX * 2) / (cols - 1) : 0;
-  const stepY = rows > 1 ? (1 - padY * 2) / (rows - 1) : 0;
-
-  const grid = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      grid.push({
-        x: padX + c * stepX + (Math.random() - 0.5) * 0.08,
-        y: padY + r * stepY + (Math.random() - 0.5) * 0.09,
-      });
-    }
-  }
-  for (let i = grid.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [grid[i], grid[j]] = [grid[j], grid[i]];
-  }
-  for (let i = 0; i < count; i++) {
-    if (i < grid.length) {
-      positions.push(grid[i]);
-    } else {
-      positions.push({
-        x: 0.14 + Math.random() * 0.72,
-        y: 0.20 + Math.random() * 0.60,
-      });
-    }
-  }
-  return positions;
-}
+// Inner grill bounds mapped in 3D world space (calibrated to bg_bbq.webp's stainless steel grate)
+const GRILL_W = 5.45;
+const GRILL_D = 3.15;
 
 export class GrabGooseGame {
   constructor(canvas, fxCanvas, stagingEl, stageEl, slotCells, callbacks) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
     this.fxCanvas = fxCanvas;
     this.fxCtx = fxCanvas.getContext('2d');
     this.stagingEl = stagingEl;
@@ -196,65 +81,151 @@ export class GrabGooseGame {
     this.powerups = { remove: 1, magnet: 1, shuffle: 1 };
 
     this.items = [];
-    this.slots = []; // { uid, typeId, state: 'flying' | 'ready' | 'matching', enterScale, matchTimer }
+    this.slots = []; // { uid, typeId, state: 'flying' | 'ready' | 'matching' }
     this.stagingItems = [];
     this.nextUid = 1;
     this.pressedItem = null;
-    this.assetsReady = false;
-    this.sprites = {};
+    this.prototypes = null;
+    this.pendingStart = null;
 
-    // FX particles rendered on fxCanvas (zero DOM churn!)
     this.flyers = [];
     this.particles = [];
     this.popTexts = [];
-    this.steamWisps = Array.from({ length: 6 }, (_, i) => ({
-      x: 0.14 + i * 0.14,
-      phase: i * 0.75,
-      speed: 0.24 + (i % 3) * 0.05,
-    }));
-
-    this.shakeTimer = 0;
+    this.images = {};
     this.lastFrame = performance.now();
     this.secAccum = 0;
-    this.width = 300;
-    this.height = 200;
+    this.physAccum = 0;
+    this.shakeTimer = 0;
+    this.stirCooldown = 0;
 
+    this.initThree();
+    this.initPhysics();
     this.bindEvents();
     this.resize();
-    this.loadLevel(this.levelIndex, { stayMenu: true });
-    this.preloadSprites();
+    this.preloadImages();
+
+    buildAllFoodPrototypes().then((protos) => {
+      this.prototypes = protos;
+      if (this.pendingStart !== null) {
+        const idx = this.pendingStart;
+        this.pendingStart = null;
+        this.startGame(idx);
+      } else {
+        this.loadLevel(this.levelIndex, { stayMenu: this.state === 'menu' });
+      }
+    });
 
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
   }
 
-  preloadSprites() {
+  preloadImages() {
     ITEMS.forEach((item) => {
       const img = new Image();
       img.onload = () => {
-        this.sprites[item.id] = bakeSpriteVariants(img);
+        this.images[item.id] = img;
       };
-      img.onerror = () => {};
       img.src = item.icon;
       if (img.complete && img.naturalWidth > 0) {
-        this.sprites[item.id] = bakeSpriteVariants(img);
+        this.images[item.id] = img;
       }
     });
   }
 
+  initThree() {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      alpha: true, // Transparent WebGL overlays seamlessly onto bg_bbq.webp!
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    // Explicitly NO shadows as requested!
+    this.renderer.shadowMap.enabled = false;
+
+    this.scene = new THREE.Scene();
+
+    // Bright, even studio lighting so EVERY side of a rolling 3D piece stays vivid and appetizing
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xfff0dc, 1.95);
+    this.scene.add(hemi);
+
+    const frontKey = new THREE.DirectionalLight(0xfffaf2, 0.92);
+    frontKey.position.set(2.5, 10, 4.5);
+    this.scene.add(frontKey);
+
+    const backFill = new THREE.DirectionalLight(0xffe8cc, 0.55);
+    backFill.position.set(-3, 5, -4);
+    this.scene.add(backFill);
+
+    // Subtle near-top-down perspective matching bg_bbq.webp grill angle
+    this.camera = new THREE.PerspectiveCamera(32, 1.35, 0.5, 40);
+    this.baseCamPos = new THREE.Vector3(0, 9.6, 1.35);
+    this.baseCamTarget = new THREE.Vector3(0, 0.25, 0);
+    this.camera.position.copy(this.baseCamPos);
+    this.camera.lookAt(this.baseCamTarget);
+
+    this.raycaster = new THREE.Raycaster();
+    this.ndc = new THREE.Vector2();
+  }
+
+  initPhysics() {
+    this.world = new CANNON.World({
+      gravity: new CANNON.Vec3(0, -20, 0),
+    });
+    this.world.allowSleep = true;
+    this.world.broadphase = new CANNON.SAPBroadphase(this.world);
+    this.world.solver.iterations = 7;
+
+    // Low-friction bouncy rounded physics -> items love to roll, slide, and tumble!
+    this.physMat = new CANNON.Material('food');
+    const foodContact = new CANNON.ContactMaterial(this.physMat, this.physMat, {
+      friction: 0.24,
+      restitution: 0.22,
+    });
+    this.world.addContactMaterial(foodContact);
+    this.world.defaultContactMaterial = foodContact;
+
+    // Floor at y = 0 (invisible steel wire grate plane)
+    const floor = new CANNON.Body({ mass: 0, material: this.physMat });
+    floor.addShape(new CANNON.Plane());
+    floor.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+    this.world.addBody(floor);
+
+    // Four high invisible walls holding rolling 3D items snugly inside the silver grill rim
+    const wallT = 0.5;
+    const wallH = 6.0;
+    const addWall = (x, z, sx, sz) => {
+      const b = new CANNON.Body({ mass: 0, material: this.physMat });
+      b.addShape(new CANNON.Box(new CANNON.Vec3(sx, wallH, sz)));
+      b.position.set(x, wallH - 0.1, z);
+      this.world.addBody(b);
+    };
+    addWall(-GRILL_W * 0.5 - wallT, 0, wallT, GRILL_D + 1);
+    addWall(GRILL_W * 0.5 + wallT, 0, wallT, GRILL_D + 1);
+    addWall(0, -GRILL_D * 0.5 - wallT, GRILL_W + 1, wallT);
+    addWall(0, GRILL_D * 0.5 + wallT, GRILL_W + 1, wallT);
+  }
+
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = this.canvas.getBoundingClientRect();
     this.width = Math.max(1, rect.width);
     this.height = Math.max(1, rect.height);
-    this.canvas.width = Math.round(this.width * dpr);
-    this.canvas.height = Math.round(this.height * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.renderer.setSize(this.width, this.height, false);
+    this.camera.aspect = this.width / this.height;
+    // Scale camera distance slightly so the 5.45 x 3.15 grill always fits cleanly inside the transparent box
+    const distY = 9.45 * Math.max(1, 1.48 / Math.max(0.9, this.camera.aspect));
+    this.baseCamPos.set(0, Math.min(11.4, distY), 1.32);
+    this.camera.position.copy(this.baseCamPos);
+    this.camera.lookAt(this.baseCamTarget);
+    this.camera.updateProjectionMatrix();
 
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    this.fxCanvas.width = Math.round(vw * dpr);
-    this.fxCanvas.height = Math.round(vh * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.fxCanvas.width = Math.round(window.innerWidth * dpr);
+    this.fxCanvas.height = Math.round(window.innerHeight * dpr);
     this.fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -264,110 +235,141 @@ export class GrabGooseGame {
     let activePointerId = null;
     let downX = 0;
     let downY = 0;
+    let lastMoveX = 0;
+    let lastMoveY = 0;
+    let isStirring = false;
     let lastCollectAt = 0;
 
-    const hitTest = (clientX, clientY) => {
+    const pickItem = (clientX, clientY) => {
       const rect = this.canvas.getBoundingClientRect();
-      const px = clientX - rect.left;
-      const py = clientY - rect.top;
+      this.ndc.set(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      );
+      this.raycaster.setFromCamera(this.ndc, this.camera);
 
-      // Test topmost layer first using pixel-accurate alpha mask so transparent corners never steal taps!
-      const active = this.items
-        .filter((i) => !i.removed && !i.inStaging)
-        .sort((a, b) => b.z - a.z);
-
-      for (const item of active) {
-        const cx = item.x * this.width;
-        const cy = item.y * this.height + item.tossY;
-        const drawSize = item.baseSize * this.width * item.scale;
-        const half = drawSize * 0.5;
-
-        // Fast bounding-circle reject before inverse rotation
-        const dx = px - cx;
-        const dy = py - cy;
-        if (dx * dx + dy * dy > half * half * 1.15) continue;
-
-        // Transform screen point into item's local unrotated sprite space [0..1]
-        const cos = Math.cos(-item.rot);
-        const sin = Math.sin(-item.rot);
-        const lx = dx * cos - dy * sin;
-        const ly = dx * sin + dy * cos;
-        const u = (lx + half) / drawSize;
-        const v = (ly + half) / drawSize;
-        if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
-
-        const sp = this.sprites[item.typeId];
-        if (sp && sp.alphaMask) {
-          const mx = Math.floor(u * MASK_SIZE);
-          const my = Math.floor(v * MASK_SIZE);
-          // Only match visible opaque pixels (alpha > 36) so whatever is exposed underneath is clickable!
-          if (sp.alphaMask[my * MASK_SIZE + mx] > 36) {
-            return item;
-          }
-        } else if (Math.hypot(dx, dy) <= drawSize * 0.4) {
-          return item;
+      const meshes = [];
+      for (const item of this.items) {
+        if (!item.removed && !item.inStaging && item.mesh) {
+          item.mesh.userData.ownerItem = item;
+          meshes.push(item.mesh);
         }
       }
-      return null;
+      const hits = this.raycaster.intersectObjects(meshes, false);
+      return hits.length > 0 ? hits[0].object.userData.ownerItem : null;
     };
 
-    const clearPressed = () => {
-      if (this.pressedItem) {
-        this.pressedItem.scaleTarget = this.pressedItem.baseScale;
-        this.pressedItem = null;
+    const setHighlight = (item) => {
+      if (this.pressedItem && this.pressedItem !== item) {
+        if (this.pressedItem.haloMesh) this.pressedItem.haloMesh.visible = false;
+        this.pressedItem.scaleTarget = 1.0;
       }
-      activePointerId = null;
+      this.pressedItem = item;
+      if (item && item.haloMesh) {
+        item.haloMesh.visible = true;
+        item.scaleTarget = 1.13;
+      }
     };
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (this.state !== 'playing') return;
-      if (activePointerId !== null) return; // Ignore accidental second palm/finger touch on iPad!
+      if (activePointerId !== null) return; // Anti-mistap single-finger lock for iPad
       e.preventDefault();
       sound.ensureContext();
-      const hit = hitTest(e.clientX, e.clientY);
-      if (hit) {
-        activePointerId = e.pointerId;
-        downX = e.clientX;
-        downY = e.clientY;
-        this.pressedItem = hit;
-        hit.scaleTarget = hit.baseScale * 1.12;
-      }
+      activePointerId = e.pointerId;
+      downX = e.clientX;
+      downY = e.clientY;
+      lastMoveX = e.clientX;
+      lastMoveY = e.clientY;
+      isStirring = false;
+
+      const hit = pickItem(e.clientX, e.clientY);
+      setHighlight(hit);
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
-      if (this.state !== 'playing' || e.pointerId !== activePointerId || !this.pressedItem) return;
-      // Allow sliding finger slightly away to cancel selection (reduces accidental taps!)
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 18) {
-        clearPressed();
+      if (this.state !== 'playing' || e.pointerId !== activePointerId) return;
+      const totalDist = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (totalDist > 16) {
+        if (!isStirring) {
+          isStirring = true;
+          setHighlight(null); // Cancel grab -> switch seamlessly to rolling stir!
+        }
+        const dx = e.clientX - lastMoveX;
+        const dy = e.clientY - lastMoveY;
+        lastMoveX = e.clientX;
+        lastMoveY = e.clientY;
+        this.applyStirRoll(e.clientX, e.clientY, dx, dy);
       }
     });
 
     const release = (e) => {
-      if (this.state !== 'playing') {
-        clearPressed();
-        return;
-      }
       if (e.pointerId !== activePointerId) return;
       const target = this.pressedItem;
-      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
-      clearPressed();
-      if (!target || moved > 18) return;
+      const didStir = isStirring;
+      const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+      setHighlight(null);
+      activePointerId = null;
+      isStirring = false;
+
+      if (this.state !== 'playing' || didStir || dist > 16 || !target) return;
 
       const now = performance.now();
-      if (now - lastCollectAt < 55) return; // Brief debounce against touch bounce double-taps
+      if (now - lastCollectAt < 55) return;
       lastCollectAt = now;
-      this.handleItemTap(target);
+      this.collectItem(target);
     };
 
     this.canvas.addEventListener('pointerup', release);
-    this.canvas.addEventListener('pointercancel', clearPressed);
-    this.canvas.addEventListener('pointerleave', clearPressed);
+    this.canvas.addEventListener('pointercancel', () => {
+      setHighlight(null);
+      activePointerId = null;
+      isStirring = false;
+    });
+    this.canvas.addEventListener('pointerleave', () => {
+      setHighlight(null);
+      activePointerId = null;
+      isStirring = false;
+    });
   }
 
-  loadLevel(index, { stayMenu = false } = {}) {
-    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
-    const cfg = LEVELS[this.levelIndex];
+  // Real interactive 3D rolling push when swiping across the grill!
+  applyStirRoll(clientX, clientY, dx, dy) {
+    const rect = this.canvas.getBoundingClientRect();
+    const nx = (clientX - rect.left) / rect.width - 0.5;
+    const nz = (clientY - rect.top) / rect.height - 0.5;
+    const wx = nx * GRILL_W;
+    const wz = nz * GRILL_D;
 
+    const ix = THREE.MathUtils.clamp(dx * 0.16, -3.5, 3.5);
+    const iz = THREE.MathUtils.clamp(dy * 0.16, -3.5, 3.5);
+
+    if (Math.hypot(dx, dy) > 10 && this.stirCooldown <= 0) {
+      sound.playLand();
+      this.stirCooldown = 0.22;
+    }
+
+    for (const item of this.items) {
+      if (item.removed || item.inStaging || !item.body) continue;
+      const d = Math.hypot(item.body.position.x - wx, item.body.position.z - wz);
+      if (d < 2.1) {
+        const falloff = 1 - d / 2.1;
+        item.body.wakeUp();
+        item.body.velocity.x += ix * falloff * 1.45;
+        item.body.velocity.z += iz * falloff * 1.45;
+        item.body.velocity.y += Math.min(2.2, Math.hypot(ix, iz) * falloff * 0.65);
+        item.body.angularVelocity.x += iz * falloff * 2.1;
+        item.body.angularVelocity.z -= ix * falloff * 2.1;
+      }
+    }
+  }
+
+  clearItems() {
+    for (const item of this.items) {
+      if (item.mesh) this.scene.remove(item.mesh);
+      if (item.body) this.world.removeBody(item.body);
+      if (item.domEl) item.domEl.remove();
+    }
     this.items = [];
     this.slots = [];
     this.stagingItems = [];
@@ -376,7 +378,15 @@ export class GrabGooseGame {
     this.popTexts = [];
     this.stagingEl.innerHTML = '';
     this.stagingEl.classList.remove('has-items');
+    this.pressedItem = null;
+  }
 
+  loadLevel(index, { stayMenu = false } = {}) {
+    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
+    if (!this.prototypes) return;
+
+    this.clearItems();
+    const cfg = LEVELS[this.levelIndex];
     this.score = 0;
     this.combo = 0;
     this.triplesCleared = 0;
@@ -385,14 +395,12 @@ export class GrabGooseGame {
     this.secAccum = 0;
     this.powerups = { ...cfg.powerups };
 
-    // Build exact pool (every type is an exact multiple of 3)
     const pool = [];
     for (const [typeId, groupCount] of Object.entries(cfg.groups)) {
       for (let i = 0; i < groupCount * 3; i++) {
         pool.push(typeId);
       }
     }
-    // Double Fisher-Yates shuffle guarantees rich colorful mix on EVERY layer!
     for (let pass = 0; pass < 2; pass++) {
       for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -403,102 +411,149 @@ export class GrabGooseGame {
     this.totalItems = pool.length;
     this.clearedItems = 0;
 
-    const perLayer = Math.ceil(pool.length / cfg.layers);
-    for (let l = 0; l < cfg.layers; l++) {
-      const slice = pool.slice(l * perLayer, (l + 1) * perLayer);
-      if (slice.length === 0) continue;
-      const positions = generateLayerPositions(slice.length, l);
-      slice.forEach((typeId, idx) => {
-        const def = ITEM_MAP[typeId];
-        const pos = positions[idx];
-        const baseScale = 0.92 + Math.random() * 0.14;
-        this.items.push({
-          uid: this.nextUid++,
-          typeId,
-          x: pos.x,
-          y: Math.max(0.16, Math.min(0.84, pos.y - l * 0.008)),
-          rot: (Math.random() - 0.5) * 0.85,
-          layer: l,
-          z: l * 100 + idx,
-          baseSize: def.size,
-          baseScale,
-          scale: baseScale,
-          scaleTarget: baseScale,
-          removed: false,
-          inStaging: false,
-          blocked: false,
-          blockers: [],
-          shakeX: 0,
-          shakeTimer: 0,
-          glowTimer: 0,
-          tossTimer: 0,
-          tossY: 0,
-          tossSpin: 0,
-        });
-      });
+    // Spawn 3D items in tumbling layers so they roll naturally into a full vibrant grill pile!
+    pool.forEach((typeId, idx) => {
+      const layer = Math.floor(idx / 15);
+      const x = (Math.random() - 0.5) * (GRILL_W - 1.15);
+      const z = (Math.random() - 0.5) * (GRILL_D - 1.0);
+      const y = 0.55 + layer * 0.62 + Math.random() * 0.25;
+      this.spawn3DItem(typeId, x, y, z);
+    });
+
+    // Pre-step physics so the pile starts settled yet lively & ready to roll!
+    for (let s = 0; s < 85; s++) {
+      this.world.step(1 / 60);
     }
 
-    // Ensure 1 cute goose sits visible near the top so players spot the mascot immediately
-    const freeGeese = this.items.filter((i) => i.typeId === 'goose');
-    if (freeGeese.length > 0 && cfg.layers >= 2) {
-      const topItem = this.items[this.items.length - 1];
-      const g = freeGeese[0];
-      if (g !== topItem) {
-        const tmp = g.typeId;
-        g.typeId = topItem.typeId;
-        g.baseSize = ITEM_MAP[g.typeId].size;
-        topItem.typeId = tmp;
-        topItem.baseSize = ITEM_MAP[tmp].size;
+    // Place 1 cute white goose prominently near top center so players see it right away
+    const geese = this.items.filter((i) => i.typeId === 'goose');
+    if (geese.length > 0 && geese[0].body) {
+      geese[0].body.position.set(0.3, 1.55, -0.1);
+      geese[0].body.quaternion.setFromEuler(-Math.PI / 2, 0.2, 0);
+      geese[0].body.velocity.set(0, 0, 0);
+      geese[0].body.wakeUp();
+    }
+
+    this.items.forEach((it) => {
+      if (it.mesh && it.body) {
+        it.mesh.position.copy(it.body.position);
+        it.mesh.quaternion.copy(it.body.quaternion);
       }
-    }
+    });
 
-    this.recomputeOcclusion();
     this.state = stayMenu ? 'menu' : 'playing';
     this.emitHud();
     this.cb.onSlotsChange(this.slots, null);
   }
 
-  recomputeOcclusion() {
-    // All exposed items are freely clickable and brightly rendered with no dimming shadow!
-    for (const item of this.items) {
-      item.blocked = false;
-      item.blockers = [];
-    }
+  spawn3DItem(typeId, x, y, z) {
+    const proto = this.prototypes[typeId];
+    const def = proto.def;
+
+    const mesh = new THREE.Mesh(proto.geometry, proto.materials);
+    const haloMesh = new THREE.Mesh(proto.geometry, proto.glowMat);
+    haloMesh.scale.setScalar(1.09);
+    haloMesh.visible = false;
+    mesh.add(haloMesh);
+    this.scene.add(mesh);
+
+    // Flattened solid collider matching each 3D piece's true thickness:
+    // Items tumble and roll wildly during tosses/swipes, then naturally settle face-up or tilted showing the HD food art!
+    const body = new CANNON.Body({
+      mass: def.weight,
+      material: this.physMat,
+      linearDamping: 0.18,
+      angularDamping: 0.24,
+    });
+    const r = def.colRadius * 0.82;
+    const halfThick = Math.max(0.11, (def.depth + def.bevel * 1.6) * 0.55);
+    body.addShape(new CANNON.Box(new CANNON.Vec3(r, r * 0.9, halfThick)));
+
+    body.position.set(x, y, z);
+    // Start gently angled face-up so the initial pile immediately bursts with appetizing detail!
+    body.quaternion.setFromEuler(
+      -Math.PI / 2 + (Math.random() - 0.5) * 0.42,
+      (Math.random() - 0.5) * 0.35,
+      Math.random() * Math.PI * 2
+    );
+    body.sleepSpeedLimit = 0.22;
+    body.sleepTimeLimit = 0.55;
+    this.world.addBody(body);
+
+    const item = {
+      uid: this.nextUid++,
+      typeId,
+      mesh,
+      haloMesh,
+      body,
+      removed: false,
+      inStaging: false,
+      scale: 1.0,
+      scaleTarget: 1.0,
+      glowTimer: 0,
+    };
+    this.items.push(item);
+    return item;
   }
 
-  handleItemTap(item) {
-    if (this.state !== 'playing' || item.removed) return;
-    this.collectItem(item);
-  }
-
-  // Count occupied slots excluding those already locked into a match-3 vanish animation!
   getActiveSlotCount() {
     return this.slots.filter((s) => s.state !== 'matching').length;
   }
 
+  projectToScreen(worldPos) {
+    const v = worldPos.clone().project(this.camera);
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-v.y * 0.5 + 0.5) * rect.height,
+    };
+  }
+
   collectItem(item, { fromMagnet = false } = {}) {
     if (this.state !== 'playing' || item.removed) return false;
-    // Allow picking only if non-matching slots < MAX_SLOTS (prevents unfair race-condition loss!)
     if (this.getActiveSlotCount() >= MAX_SLOTS) return false;
 
-    const rect = this.canvas.getBoundingClientRect();
-    const fromX = item.inStaging
-      ? item.domEl.getBoundingClientRect().left + item.domEl.getBoundingClientRect().width / 2
-      : rect.left + item.x * rect.width;
-    const fromY = item.inStaging
-      ? item.domEl.getBoundingClientRect().top + item.domEl.getBoundingClientRect().height / 2
-      : rect.top + item.y * rect.height;
-
-    item.removed = true;
+    let fromX = 0;
+    let fromY = 0;
     if (item.inStaging) {
-      item.domEl?.remove();
+      const r = item.domEl.getBoundingClientRect();
+      fromX = r.left + r.width / 2;
+      fromY = r.top + r.height / 2;
+      item.domEl.remove();
       this.stagingItems = this.stagingItems.filter((s) => s.uid !== item.uid);
       this.syncStagingVisual();
     } else {
-      this.recomputeOcclusion();
+      const sp = this.projectToScreen(item.mesh.position);
+      fromX = sp.x;
+      fromY = sp.y;
+
+      const holePos = item.body ? item.body.position.clone() : item.mesh.position.clone();
+      if (item.body) {
+        this.world.removeBody(item.body);
+        item.body = null;
+      }
+      this.scene.remove(item.mesh);
+
+      // Gentle avalanche roll impulse: neighbors happily roll toward the newly opened gap!
+      for (const other of this.items) {
+        if (!other.removed && !other.inStaging && other.body) {
+          const dx = holePos.x - other.body.position.x;
+          const dz = holePos.z - other.body.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 2.2 && dist > 0.05) {
+            other.body.wakeUp();
+            const pull = (1 - dist / 2.2) * 1.65;
+            other.body.velocity.x += (dx / dist) * pull;
+            other.body.velocity.z += (dz / dist) * pull;
+            other.body.angularVelocity.x += (dz / dist) * pull * 1.6;
+            other.body.angularVelocity.z -= (dx / dist) * pull * 1.6;
+          }
+        }
+      }
     }
 
-    // Group identical items side by side in the 7-slot tray
+    item.removed = true;
+
     let insertIdx = this.slots.length;
     for (let i = this.slots.length - 1; i >= 0; i--) {
       if (this.slots[i].typeId === item.typeId && this.slots[i].state !== 'matching') {
@@ -507,36 +562,28 @@ export class GrabGooseGame {
       }
     }
 
-    const entry = {
-      uid: item.uid,
-      typeId: item.typeId,
-      state: 'flying',
-    };
+    const entry = { uid: item.uid, typeId: item.typeId, state: 'flying' };
     this.slots.splice(insertIdx, 0, entry);
 
-    if (!fromMagnet) {
-      sound.playPick(this.combo);
-    }
+    if (!fromMagnet) sound.playPick(this.combo);
 
-    const targetCell = this.slotCells[Math.min(insertIdx, this.slotCells.length - 1)];
-    const cr = targetCell.getBoundingClientRect();
-    const toX = cr.left + cr.width / 2;
-    const toY = cr.top + cr.height / 2;
+    const cell = this.slotCells[Math.min(insertIdx, this.slotCells.length - 1)];
+    const cr = cell.getBoundingClientRect();
 
     this.flyers.push({
       typeId: item.typeId,
       fromX,
       fromY,
-      toX,
-      toY,
+      toX: cr.left + cr.width / 2,
+      toY: cr.top + cr.height / 2,
       t: 0,
-      duration: 0.19,
+      duration: 0.2,
       entry,
       ghosts: [],
       ghostAccum: 0,
+      spin: (Math.random() > 0.5 ? 1 : -1) * Math.PI * 1.2,
     });
 
-    // Immediately resolve matches eagerly if all 3 non-matching items of this type are now committed!
     this.cb.onSlotsChange(this.slots, insertIdx);
     this.emitHud();
     return true;
@@ -552,7 +599,6 @@ export class GrabGooseGame {
   }
 
   checkMatches(typeId) {
-    // Wait until no entries of this type are still flying
     const same = this.slots.filter((s) => s.typeId === typeId && s.state !== 'matching');
     if (same.length >= 3 && same.every((s) => s.state === 'ready')) {
       const triple = same.slice(0, 3);
@@ -611,19 +657,15 @@ export class GrabGooseGame {
       return;
     }
 
-    // Never lose while ANY item is still flying in OR any matching vanish is active!
-    const anyFlying = this.slots.some((s) => s.state === 'flying');
-    const anyMatching = this.slots.some((s) => s.state === 'matching');
-    if (anyFlying || anyMatching) return;
+    if (this.slots.some((s) => s.state === 'flying' || s.state === 'matching')) return;
 
-    // Also verify there isn't an un-triggered triple sitting in ready state
     const readyCounts = {};
     this.slots.forEach((s) => {
       if (s.state === 'ready') readyCounts[s.typeId] = (readyCounts[s.typeId] || 0) + 1;
     });
-    const pendingTriple = Object.entries(readyCounts).find(([, c]) => c >= 3);
-    if (pendingTriple) {
-      this.checkMatches(pendingTriple[0]);
+    const pending = Object.entries(readyCounts).find(([, c]) => c >= 3);
+    if (pending) {
+      this.checkMatches(pending[0]);
       return;
     }
 
@@ -645,10 +687,8 @@ export class GrabGooseGame {
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height * 0.35;
 
-    // Fluffy white cartoon smoke clouds
-    const puffCount = isGoose ? 14 : 9;
-    for (let i = 0; i < puffCount; i++) {
-      const a = (i / puffCount) * Math.PI * 2 + Math.random() * 0.4;
+    for (let i = 0; i < (isGoose ? 14 : 9); i++) {
+      const a = (i / (isGoose ? 14 : 9)) * Math.PI * 2 + Math.random() * 0.4;
       const spd = 75 + Math.random() * (isGoose ? 120 : 80);
       this.particles.push({
         kind: 'smoke',
@@ -661,7 +701,6 @@ export class GrabGooseGame {
         maxLife: 0.46,
       });
     }
-    // Golden spark stars
     for (let i = 0; i < (isGoose ? 12 : 7); i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 110 + Math.random() * 120;
@@ -676,7 +715,6 @@ export class GrabGooseGame {
         maxLife: 0.44,
       });
     }
-
     this.popTexts.push({
       x: cx,
       y: cy - 16,
@@ -693,8 +731,7 @@ export class GrabGooseGame {
 
   useRemoveOut({ rescue = false } = {}) {
     if (this.state !== 'playing' && !(rescue && this.state === 'lose')) return false;
-    const readySlots = this.slots.filter((s) => s.state !== 'matching');
-    if (readySlots.length === 0) {
+    if (this.getActiveSlotCount() === 0) {
       this.cb.onToast('槽位里还没有烤物哦～');
       return false;
     }
@@ -715,13 +752,9 @@ export class GrabGooseGame {
     sound.playRemoveOut();
     const toRemove = [];
     for (const s of this.slots) {
-      if (s.state !== 'matching' && toRemove.length < 3) {
-        toRemove.push(s);
-      }
+      if (s.state !== 'matching' && toRemove.length < 3) toRemove.push(s);
     }
     this.slots = this.slots.filter((s) => !toRemove.includes(s));
-
-    // Also cancel any flyers belonging to moved-out items
     this.flyers = this.flyers.filter((f) => !toRemove.includes(f.entry));
 
     toRemove.forEach((slotItem) => {
@@ -731,7 +764,7 @@ export class GrabGooseGame {
       btn.className = 'staging-item';
       btn.setAttribute('aria-label', `暂存的${def.label}`);
       const img = document.createElement('img');
-      img.src = def.icon;
+      img.src = ITEM_ICON_MAP[slotItem.typeId];
       img.alt = def.label;
       btn.appendChild(img);
 
@@ -741,12 +774,11 @@ export class GrabGooseGame {
         domEl: btn,
         removed: false,
         inStaging: true,
-        blocked: false,
       };
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         sound.ensureContext();
-        this.handleItemTap(staged);
+        this.collectItem(staged);
       });
       this.stagingEl.appendChild(btn);
       this.stagingItems.push(staged);
@@ -817,11 +849,7 @@ export class GrabGooseGame {
     this.powerups.magnet--;
     sound.playMagnet();
 
-    const picks = available
-      .filter((i) => i.typeId === targetType)
-      .sort((a, b) => (a.inStaging ? -1 : 1) - (b.inStaging ? -1 : 1) || (a.layer || 0) - (b.layer || 0))
-      .slice(0, needed);
-
+    const picks = available.filter((i) => i.typeId === targetType).slice(0, needed);
     picks.forEach((it, idx) => {
       setTimeout(() => this.collectItem(it, { fromMagnet: true }), idx * 75);
     });
@@ -830,6 +858,7 @@ export class GrabGooseGame {
     return true;
   }
 
+  // True 3D wok-toss shuffle: launches every item upward with wild rolling spin!
   useShuffle() {
     if (this.state !== 'playing') return false;
     if (this.powerups.shuffle <= 0) {
@@ -838,33 +867,31 @@ export class GrabGooseGame {
       return false;
     }
 
-    const active = this.items.filter((i) => !i.removed && !i.inStaging);
-    if (active.length === 0) return false;
-
     this.powerups.shuffle--;
     sound.playShuffle();
     this.triggerShake();
 
-    const types = active.map((i) => i.typeId);
-    for (let i = types.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [types[i], types[j]] = [types[j], types[i]];
+    for (const item of this.items) {
+      if (!item.removed && !item.inStaging && item.body) {
+        item.body.wakeUp();
+        item.body.velocity.set(
+          (Math.random() - 0.5) * 9.5,
+          6.8 + Math.random() * 5.2,
+          (Math.random() - 0.5) * 7.5
+        );
+        item.body.angularVelocity.set(
+          (Math.random() - 0.5) * 14,
+          (Math.random() - 0.5) * 14,
+          (Math.random() - 0.5) * 14
+        );
+      }
     }
 
-    active.forEach((item, idx) => {
-      item.typeId = types[idx];
-      item.baseSize = ITEM_MAP[item.typeId].size;
-      item.rot = (Math.random() - 0.5) * 0.88;
-      item.tossTimer = 0.45;
-      item.tossSpin = (Math.random() > 0.5 ? 1 : -1) * Math.PI * 1.4;
-    });
-
-    this.recomputeOcclusion();
-
+    // Highlight one matching item briefly to help spot it after the roll!
     if (this.slots.length > 0) {
       const needType = this.slots[this.slots.length - 1].typeId;
-      const freeMatch = active.find((i) => !i.blocked && i.typeId === needType);
-      if (freeMatch) freeMatch.glowTimer = 1.6;
+      const hint = this.items.find((i) => !i.removed && !i.inStaging && i.typeId === needType);
+      if (hint) hint.glowTimer = 1.6;
     }
 
     this.emitHud();
@@ -881,6 +908,10 @@ export class GrabGooseGame {
   startGame(levelIdx = this.levelIndex) {
     sound.ensureContext();
     sound.startBgm();
+    if (!this.prototypes) {
+      this.pendingStart = levelIdx;
+      return;
+    }
     this.loadLevel(levelIdx, { stayMenu: false });
     this.state = 'playing';
     this.cb.onStateChange('playing');
@@ -921,7 +952,15 @@ export class GrabGooseGame {
     const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
 
-    // Timer tick
+    if (this.stirCooldown > 0) this.stirCooldown -= dt;
+
+    // Auto-resize if viewport changed
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && (Math.abs(rect.width - this.width) > 1 || Math.abs(rect.height - this.height) > 1)) {
+      this.resize();
+    }
+
+    // Countdown timer
     if (this.state === 'playing') {
       this.secAccum += dt;
       if (this.secAccum >= 1) {
@@ -941,89 +980,55 @@ export class GrabGooseGame {
       }
     }
 
-    this.renderGrillCanvas(dt, now * 0.001);
-    this.renderFxCanvas(dt);
-  }
-
-  renderGrillCanvas(dt, elapsed) {
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0 && (Math.abs(rect.width - this.width) > 1 || Math.abs(rect.height - this.height) > 1)) {
-      this.resize();
-    }
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, this.width, this.height);
-
-    const active = this.items
-      .filter((i) => !i.removed && !i.inStaging)
-      .sort((a, b) => a.z - b.z);
-
-    for (const item of active) {
-      // Smooth animations
-      item.scale += (item.scaleTarget - item.scale) * Math.min(1, dt * 18);
-
-      if (item.shakeTimer > 0) {
-        item.shakeTimer = Math.max(0, item.shakeTimer - dt);
-        item.shakeX = Math.sin(item.shakeTimer * 48) * 5;
-      } else {
-        item.shakeX = 0;
+    // Step 3D rolling physics
+    if (this.state === 'playing' || this.state === 'menu') {
+      this.physAccum += dt;
+      const fixed = 1 / 60;
+      let steps = 0;
+      while (this.physAccum >= fixed && steps < 3) {
+        this.world.step(fixed);
+        this.physAccum -= fixed;
+        steps++;
       }
+    }
+
+    // Sync 3D meshes to rolling rigid bodies + gentle containment clamp
+    const halfW = GRILL_W * 0.5 - 0.34;
+    const halfD = GRILL_D * 0.5 - 0.34;
+    const elapsed = now * 0.001;
+
+    for (const item of this.items) {
+      if (item.removed || item.inStaging || !item.body) continue;
+
+      if (Math.abs(item.body.position.x) > halfW) {
+        item.body.position.x = Math.sign(item.body.position.x) * halfW;
+        item.body.velocity.x *= -0.35;
+      }
+      if (Math.abs(item.body.position.z) > halfD) {
+        item.body.position.z = Math.sign(item.body.position.z) * halfD;
+        item.body.velocity.z *= -0.35;
+      }
+      if (item.body.position.y < -0.2) {
+        item.body.position.y = 0.6;
+        item.body.velocity.y = 0;
+      }
+
+      item.mesh.position.copy(item.body.position);
+      item.mesh.quaternion.copy(item.body.quaternion);
+
+      item.scale += (item.scaleTarget - item.scale) * Math.min(1, dt * 18);
+      item.mesh.scale.setScalar(item.scale);
 
       if (item.glowTimer > 0) {
         item.glowTimer = Math.max(0, item.glowTimer - dt);
+        if (item.haloMesh) item.haloMesh.visible = Math.sin(elapsed * 18) > -0.15;
+      } else if (item !== this.pressedItem && item.haloMesh) {
+        item.haloMesh.visible = false;
       }
-
-      let extraRot = 0;
-      if (item.tossTimer > 0) {
-        item.tossTimer = Math.max(0, item.tossTimer - dt);
-        const p = 1 - item.tossTimer / 0.45;
-        item.tossY = -Math.sin(p * Math.PI) * 34;
-        extraRot = (1 - p) * item.tossSpin;
-      } else {
-        item.tossY = 0;
-      }
-
-      const cx = item.x * this.width + item.shakeX;
-      const cy = item.y * this.height + item.tossY;
-      const sp = this.sprites[item.typeId];
-      if (!sp) {
-        // Tiny warm placeholder circle only during the few ms a sprite is still decoding
-        const r = item.baseSize * this.width * 0.34;
-        ctx.fillStyle = 'rgba(255, 198, 92, 0.85)';
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fill();
-        continue;
-      }
-
-      const drawW = (item.baseSize * this.width * item.scale) / sp.innerRatio;
-
-      let imgToDraw = sp.free;
-      if (item === this.pressedItem || (item.glowTimer > 0 && Math.sin(elapsed * 22) > -0.15)) {
-        imgToDraw = sp.glow;
-      }
-
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(item.rot + extraRot);
-      ctx.drawImage(imgToDraw, -drawW / 2, -drawW / 2, drawW, drawW);
-      ctx.restore();
     }
 
-    // Subtle rising warm grill steam wisps on the same single canvas!
-    for (const w of this.steamWisps) {
-      const p = (elapsed * w.speed + w.phase) % 1;
-      const alpha = Math.sin(p * Math.PI) * 0.24;
-      const wx = w.x * this.width + Math.sin(elapsed * 1.4 + w.phase) * 10;
-      const wy = this.height * (0.95 - p * 1.05);
-      const wr = 24 + p * 34;
-      const g = ctx.createRadialGradient(wx, wy, 2, wx, wy, wr);
-      g.addColorStop(0, `rgba(255, 250, 240, ${alpha.toFixed(3)})`);
-      g.addColorStop(1, 'rgba(255, 250, 240, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(wx, wy, wr, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    this.renderer.render(this.scene, this.camera);
+    this.renderFxCanvas(dt);
   }
 
   renderFxCanvas(dt) {
@@ -1032,14 +1037,13 @@ export class GrabGooseGame {
     const vh = window.innerHeight;
     ctx.clearRect(0, 0, vw, vh);
 
-    // 1. Flying items with ghost trail
     const arrived = [];
     for (const f of this.flyers) {
       f.t = Math.min(1, f.t + dt / f.duration);
       const ease = 1 - Math.pow(1 - f.t, 2.3);
       const inv = 1 - ease;
       const ctrlX = (f.fromX + f.toX) * 0.5;
-      const ctrlY = Math.min(f.fromY, f.toY) - 60;
+      const ctrlY = Math.min(f.fromY, f.toY) - 62;
       const x = inv * inv * f.fromX + 2 * inv * ease * ctrlX + ease * ease * f.toX;
       const y = inv * inv * f.fromY + 2 * inv * ease * ctrlY + ease * ease * f.toY;
       const size = 66 * (1.12 - ease * 0.34);
@@ -1050,33 +1054,31 @@ export class GrabGooseGame {
         f.ghosts.push({ x, y, size: size * 0.9, alpha: 0.4 });
       }
 
-      const sp = this.sprites[f.typeId];
-      if (sp) {
+      const img = this.images[f.typeId];
+      if (img) {
         for (const g of f.ghosts) {
           g.alpha -= dt * 1.9;
           if (g.alpha > 0) {
             ctx.globalAlpha = g.alpha;
-            ctx.drawImage(sp.raw, g.x - g.size / 2, g.y - g.size / 2, g.size, g.size);
+            ctx.drawImage(img, g.x - g.size / 2, g.y - g.size / 2, g.size, g.size);
           }
         }
         ctx.globalAlpha = 1;
         ctx.save();
         ctx.translate(x, y);
-        ctx.rotate(ease * (f.toX > f.fromX ? 0.28 : -0.28));
-        ctx.drawImage(sp.free, -size / 2, -size / 2, size, size);
+        ctx.rotate(ease * f.spin);
+        ctx.drawImage(img, -size / 2, -size / 2, size, size);
         ctx.restore();
       }
 
-      if (f.t >= 1) {
-        arrived.push(f);
-      }
+      if (f.t >= 1) arrived.push(f);
     }
+
     if (arrived.length > 0) {
       this.flyers = this.flyers.filter((f) => !arrived.includes(f));
       arrived.forEach((f) => this.onFlyerArrived(f.entry));
     }
 
-    // 2. Match smoke puff & spark particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life += dt;
@@ -1107,7 +1109,6 @@ export class GrabGooseGame {
       }
     }
 
-    // 3. Floating score / goose celebration pops
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let i = this.popTexts.length - 1; i >= 0; i--) {
