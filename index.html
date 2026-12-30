@@ -15,31 +15,16 @@
 </head>
 <body>
   <div id="app">
-    <!-- Ambient stone-tile backdrop for iPad / desktop widescreen -->
-    <div class="ambient-bg" aria-hidden="true"></div>
+    <div id="ambient-bg" class="ambient-bg" aria-hidden="true"></div>
 
-    <!-- Locked 9:16 BBQ Stall Stage so sprites align perfectly with the grill grate on every screen -->
+    <!-- Locked 9:16 stage with a SINGLE hardware-accelerated Retina canvas (zero iOS layer glitches!) -->
     <main id="stage-frame" class="stage-frame">
       <img src="./sprites/bg_bbq.jpg" alt="" class="stage-bg" draggable="false" />
-
-      <!-- Interactive palm-leaf fan hotspot -->
       <button id="fan-hotspot" class="fan-hotspot" aria-label="轻点蒲扇扇风" title="扇风旺炭火"></button>
-
-      <!-- Subtle pulsing charcoal glow under the pile -->
       <div id="ember-glow" class="ember-glow" aria-hidden="true"></div>
-
-      <!-- Subtle rising smoke/steam wisps -->
-      <div id="steam-layer" class="steam-layer" aria-hidden="true"></div>
-
-      <!-- Staging tray above the grill when using 移出 power-up -->
       <div id="staging-bar" class="staging-bar" aria-label="移出暂存区"></div>
-
-      <!-- Main layered BBQ food pile -->
-      <div id="grill-pile" class="grill-pile" role="region" aria-label="烧烤炉食材堆"></div>
+      <canvas id="game-canvas" class="game-canvas" aria-label="烧烤炉食材堆"></canvas>
     </main>
-
-    <!-- Flying item trails, white smoke puffs & floating score pops -->
-    <div id="fx-layer" aria-hidden="true"></div>
 
     <!-- Top HUD -->
     <header class="hud-top">
@@ -91,10 +76,9 @@
     <div class="status-ribbon" aria-live="polite">
       <span id="remain-chip" class="mini-chip">剩余 165</span>
       <span id="score-chip" class="mini-chip gold">0 分</span>
-      <span id="reward-chip" class="mini-chip reward">消 10 组奖道具</span>
+      <span id="reward-chip" class="mini-chip reward">再消 10 组奖道具</span>
     </div>
 
-    <!-- Floating toast -->
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <!-- Bottom 7-slot Tray & 3 Candy Power-up Buttons -->
@@ -249,6 +233,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Full-viewport VFX overlay canvas for flying trails, white smoke puffs & score pops -->
+  <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
 
   <script type="module" src="./src/main.js"></script>
 </body>

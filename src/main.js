@@ -2,21 +2,22 @@ import './style.css';
 import { GrabGooseGame, ITEM_MAP, LEVELS } from './game.js';
 import { sound } from './audio.js';
 
-const BEST_KEY = 'grab_goose_bbq_best_v2';
+const BEST_KEY = 'grab_goose_bbq_best_v3';
 let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
 
-const stageEl = document.getElementById('stage-frame');
-const ambientEl = document.querySelector('.ambient-bg');
+const ambientEl = document.getElementById('ambient-bg');
 if (ambientEl) {
-  ambientEl.style.backgroundImage = "radial-gradient(circle at 50% 45%, rgba(255, 245, 228, 0.28), rgba(145, 134, 118, 0.62)), url('./sprites/bg_bbq.jpg')";
+  ambientEl.style.backgroundImage =
+    "radial-gradient(circle at 50% 45%, rgba(255, 245, 228, 0.28), rgba(145, 134, 118, 0.62)), url('./sprites/bg_bbq.jpg')";
   ambientEl.style.backgroundSize = 'cover';
   ambientEl.style.backgroundPosition = 'center';
 }
-const pileEl = document.getElementById('grill-pile');
+
+const stageEl = document.getElementById('stage-frame');
+const gameCanvas = document.getElementById('game-canvas');
+const fxCanvas = document.getElementById('fx-canvas');
 const stagingEl = document.getElementById('staging-bar');
-const steamLayer = document.getElementById('steam-layer');
 const emberGlow = document.getElementById('ember-glow');
-const fxLayer = document.getElementById('fx-layer');
 const slotCells = Array.from(document.querySelectorAll('#slots-bar .slot-cell'));
 
 const timerPill = document.getElementById('timer-pill');
@@ -40,23 +41,12 @@ const overlayLose = document.getElementById('overlay-lose');
 const menuBest = document.getElementById('menu-best');
 menuBest.textContent = String(bestScore);
 
-// Spawn subtle ambient steam wisps rising from the grill
-for (let i = 0; i < 6; i++) {
-  const wisp = document.createElement('div');
-  wisp.className = 'steam-wisp';
-  wisp.style.left = `${10 + i * 15}%`;
-  wisp.style.animationDelay = `${i * 0.72}s`;
-  steamLayer.appendChild(wisp);
-}
-
-// Interactive palm-leaf fan waves charcoal embers brighter!
 document.getElementById('fan-hotspot').addEventListener('click', () => {
   sound.playFanWhoosh();
   emberGlow.classList.add('boost');
   setTimeout(() => emberGlow.classList.remove('boost'), 800);
 });
 
-// Prevent accidental iOS zoom on rapid tapping
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
@@ -94,106 +84,7 @@ function updatePowerBtn(btn, badge, count) {
   btn.classList.toggle('empty', count <= 0);
 }
 
-function spawnFlyingTrail({ icon, fromX, fromY, slotIndex, onComplete }) {
-  const cell = slotCells[Math.max(0, Math.min(slotCells.length - 1, slotIndex))];
-  const rect = cell.getBoundingClientRect();
-  const toX = rect.left + rect.width * 0.5;
-  const toY = rect.top + rect.height * 0.5;
-
-  const el = document.createElement('img');
-  el.src = icon;
-  el.className = 'flying-item';
-  el.style.left = `${fromX}px`;
-  el.style.top = `${fromY}px`;
-  fxLayer.appendChild(el);
-
-  const duration = 240;
-  const start = performance.now();
-  let lastGhost = 0;
-  const ctrlX = (fromX + toX) * 0.5;
-  const ctrlY = Math.min(fromY, toY) - 62;
-
-  function step(now) {
-    const t = Math.min(1, (now - start) / duration);
-    const ease = 1 - Math.pow(1 - t, 2.3);
-    const inv = 1 - ease;
-    const x = inv * inv * fromX + 2 * inv * ease * ctrlX + ease * ease * toX;
-    const y = inv * inv * fromY + 2 * inv * ease * ctrlY + ease * ease * toY;
-    const scale = 1.12 - ease * 0.34;
-    const rot = ease * (toX > fromX ? 16 : -16);
-
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
-    el.style.transform = `scale(${scale}) rotate(${rot}deg)`;
-
-    if (now - lastGhost > 36 && t < 0.85) {
-      lastGhost = now;
-      const ghost = document.createElement('img');
-      ghost.src = icon;
-      ghost.className = 'trail-ghost';
-      ghost.style.left = `${x}px`;
-      ghost.style.top = `${y}px`;
-      fxLayer.appendChild(ghost);
-      setTimeout(() => ghost.remove(), 290);
-    }
-
-    if (t < 1) {
-      requestAnimationFrame(step);
-    } else {
-      el.remove();
-      onComplete();
-    }
-  }
-  requestAnimationFrame(step);
-}
-
-function spawnMatchBurst({ indices, points, combo, isGoose }) {
-  const midIdx = indices[Math.floor(indices.length / 2)] ?? 1;
-  const r = slotCells[midIdx].getBoundingClientRect();
-  const cx = r.left + r.width * 0.5;
-  const cy = r.top + r.height * 0.35;
-
-  const puffs = isGoose ? 14 : 9;
-  for (let i = 0; i < puffs; i++) {
-    const puff = document.createElement('div');
-    puff.className = 'smoke-puff';
-    const angle = (i / puffs) * Math.PI * 2 + Math.random() * 0.4;
-    const dist = 26 + Math.random() * (isGoose ? 52 : 34);
-    puff.style.left = `${cx + (Math.random() - 0.5) * 44}px`;
-    puff.style.top = `${cy + (Math.random() - 0.5) * 14}px`;
-    puff.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
-    puff.style.setProperty('--dy', `${Math.sin(angle) * dist - 14}px`);
-    fxLayer.appendChild(puff);
-    setTimeout(() => puff.remove(), 500);
-  }
-
-  for (let i = 0; i < (isGoose ? 12 : 7); i++) {
-    const spark = document.createElement('div');
-    spark.className = 'spark-dot';
-    const angle = Math.random() * Math.PI * 2;
-    const dist = 34 + Math.random() * 48;
-    spark.style.left = `${cx}px`;
-    spark.style.top = `${cy}px`;
-    spark.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
-    spark.style.setProperty('--dy', `${Math.sin(angle) * dist - 18}px`);
-    fxLayer.appendChild(spark);
-    setTimeout(() => spark.remove(), 460);
-  }
-
-  const pop = document.createElement('div');
-  pop.className = isGoose ? 'score-pop goose' : 'score-pop';
-  pop.textContent = isGoose
-    ? `抓到大鹅啦! +${points}`
-    : combo >= 2
-      ? `连击 ×${combo}! +${points}`
-      : `+${points}`;
-  pop.style.left = `${cx}px`;
-  pop.style.top = `${cy - 20}px`;
-  fxLayer.appendChild(pop);
-  setTimeout(() => pop.remove(), 880);
-}
-
-const game = new GrabGooseGame(pileEl, stagingEl, stageEl, {
+const game = new GrabGooseGame(gameCanvas, fxCanvas, stagingEl, stageEl, slotCells, {
   onStateChange: (state) => syncOverlays(state),
   onHudUpdate: ({ score, timeLeft, cleared, total, powerups, nextRewardIn }) => {
     timerText.textContent = formatTime(timeLeft);
@@ -216,15 +107,13 @@ const game = new GrabGooseGame(pileEl, stagingEl, stageEl, {
       img.src = ITEM_MAP[data.typeId].icon;
       img.alt = ITEM_MAP[data.typeId].label;
       img.className = 'slot-item';
-      if (data.entering) img.classList.add('entering');
-      else if (data.matching) img.classList.add('matching');
+      if (data.state === 'flying') img.classList.add('entering');
+      else if (data.state === 'matching') img.classList.add('matching');
       else if (idx === highlightIdx) img.classList.add('pop-in');
       cell.innerHTML = '';
       cell.appendChild(img);
     });
   },
-  onItemFly: (p) => spawnFlyingTrail(p),
-  onMatchBurst: (p) => spawnMatchBurst(p),
   onToast: (m) => showToast(m),
   onWin: ({ score, timeBonus, hasNext }) => {
     updateBest(score);
