@@ -56,67 +56,72 @@ export const LEVELS = [
 const MAX_SLOTS = 7;
 const GROUPS_PER_REWARD = 10;
 
-// Pre-bake bright, dimmed (occluded), and gold-highlighted offscreen sprite canvases
-// Wrapped in try/catch so even quirky mobile browsers always fall back cleanly to raw sprites!
+// Pre-bake clean shadowless sprite, subtle golden selection glow, and 64x64 alpha hit-test mask
+// Zero drop shadows & zero dimmed occluded overlays -> every exposed piece is crisp and bright!
+const MASK_SIZE = 64;
+
 function bakeSpriteVariants(img) {
   const S = 180;
   const pad = 18;
   const full = S + pad * 2;
 
+  let alphaMask = null;
   try {
-    const make = (mode) => {
+    const mc = document.createElement('canvas');
+    mc.width = MASK_SIZE;
+    mc.height = MASK_SIZE;
+    const mctx = mc.getContext('2d');
+    if (mctx) {
+      mctx.drawImage(img, 0, 0, MASK_SIZE, MASK_SIZE);
+      const data = mctx.getImageData(0, 0, MASK_SIZE, MASK_SIZE).data;
+      alphaMask = new Uint8Array(MASK_SIZE * MASK_SIZE);
+      for (let i = 0; i < MASK_SIZE * MASK_SIZE; i++) {
+        alphaMask[i] = data[i * 4 + 3];
+      }
+    }
+  } catch {
+    alphaMask = null;
+  }
+
+  try {
+    const makeClean = () => {
+      const c = document.createElement('canvas');
+      c.width = full;
+      c.height = full;
+      const ctx = c.getContext('2d');
+      if (!ctx) return img;
+      ctx.drawImage(img, pad, pad, S, S);
+      return c;
+    };
+
+    const makeGlow = () => {
       const c = document.createElement('canvas');
       c.width = full;
       c.height = full;
       const ctx = c.getContext('2d');
       if (!ctx) return img;
 
-      if (mode === 'free') {
-        ctx.shadowColor = 'rgba(26, 12, 4, 0.52)';
-        ctx.shadowBlur = 10;
-        ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = 5;
-        ctx.drawImage(img, pad, pad, S, S);
-      } else if (mode === 'glow') {
-        const glow = document.createElement('canvas');
-        glow.width = full;
-        glow.height = full;
-        const gctx = glow.getContext('2d');
-        gctx.drawImage(img, pad, pad, S, S);
-        gctx.globalCompositeOperation = 'source-in';
-        gctx.fillStyle = '#ffe038';
-        gctx.fillRect(0, 0, full, full);
+      const glow = document.createElement('canvas');
+      glow.width = full;
+      glow.height = full;
+      const gctx = glow.getContext('2d');
+      gctx.drawImage(img, pad, pad, S, S);
+      gctx.globalCompositeOperation = 'source-in';
+      gctx.fillStyle = '#ffe038';
+      gctx.fillRect(0, 0, full, full);
 
-        ctx.shadowColor = '#ffb300';
-        ctx.shadowBlur = 16;
-        for (const [ox, oy] of [[-4, 0], [4, 0], [0, -4], [0, 4], [-3, -3], [3, 3], [-3, 3], [3, -3]]) {
-          ctx.drawImage(glow, ox, oy);
-        }
-        ctx.shadowBlur = 0;
-        ctx.drawImage(img, pad, pad, S, S);
-      } else if (mode === 'blocked') {
-        const mask = document.createElement('canvas');
-        mask.width = full;
-        mask.height = full;
-        const mctx = mask.getContext('2d');
-        mctx.drawImage(img, pad, pad, S, S);
-        mctx.globalCompositeOperation = 'source-atop';
-        mctx.fillStyle = 'rgba(26, 16, 10, 0.50)';
-        mctx.fillRect(0, 0, full, full);
-
-        ctx.shadowColor = 'rgba(15, 6, 2, 0.35)';
-        ctx.shadowBlur = 4;
-        ctx.shadowOffsetY = 2;
-        ctx.drawImage(mask, 0, 0);
+      for (const [ox, oy] of [[-5, 0], [5, 0], [0, -5], [0, 5], [-3.5, -3.5], [3.5, 3.5], [-3.5, 3.5], [3.5, -3.5]]) {
+        ctx.drawImage(glow, ox, oy);
       }
+      ctx.drawImage(img, pad, pad, S, S);
       return c;
     };
 
     return {
       raw: img,
-      free: make('free'),
-      blocked: make('blocked'),
-      glow: make('glow'),
+      free: makeClean(),
+      glow: makeGlow(),
+      alphaMask,
       innerRatio: S / full,
       fallback: false,
     };
@@ -124,8 +129,8 @@ function bakeSpriteVariants(img) {
     return {
       raw: img,
       free: img,
-      blocked: img,
       glow: img,
+      alphaMask,
       innerRatio: 1,
       fallback: true,
     };
@@ -256,12 +261,17 @@ export class GrabGooseGame {
   bindEvents() {
     window.addEventListener('resize', () => this.resize());
 
+    let activePointerId = null;
+    let downX = 0;
+    let downY = 0;
+    let lastCollectAt = 0;
+
     const hitTest = (clientX, clientY) => {
       const rect = this.canvas.getBoundingClientRect();
       const px = clientX - rect.left;
       const py = clientY - rect.top;
 
-      // Test topmost layer first (exact visual Z-order!)
+      // Test topmost layer first using pixel-accurate alpha mask so transparent corners never steal taps!
       const active = this.items
         .filter((i) => !i.removed && !i.inStaging)
         .sort((a, b) => b.z - a.z);
@@ -270,47 +280,88 @@ export class GrabGooseGame {
         const cx = item.x * this.width;
         const cy = item.y * this.height + item.tossY;
         const drawSize = item.baseSize * this.width * item.scale;
-        const halfHit = drawSize * 0.42;
-        if (Math.hypot(px - cx, py - cy) <= halfHit) {
+        const half = drawSize * 0.5;
+
+        // Fast bounding-circle reject before inverse rotation
+        const dx = px - cx;
+        const dy = py - cy;
+        if (dx * dx + dy * dy > half * half * 1.15) continue;
+
+        // Transform screen point into item's local unrotated sprite space [0..1]
+        const cos = Math.cos(-item.rot);
+        const sin = Math.sin(-item.rot);
+        const lx = dx * cos - dy * sin;
+        const ly = dx * sin + dy * cos;
+        const u = (lx + half) / drawSize;
+        const v = (ly + half) / drawSize;
+        if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+
+        const sp = this.sprites[item.typeId];
+        if (sp && sp.alphaMask) {
+          const mx = Math.floor(u * MASK_SIZE);
+          const my = Math.floor(v * MASK_SIZE);
+          // Only match visible opaque pixels (alpha > 36) so whatever is exposed underneath is clickable!
+          if (sp.alphaMask[my * MASK_SIZE + mx] > 36) {
+            return item;
+          }
+        } else if (Math.hypot(dx, dy) <= drawSize * 0.4) {
           return item;
         }
       }
       return null;
     };
 
+    const clearPressed = () => {
+      if (this.pressedItem) {
+        this.pressedItem.scaleTarget = this.pressedItem.baseScale;
+        this.pressedItem = null;
+      }
+      activePointerId = null;
+    };
+
     this.canvas.addEventListener('pointerdown', (e) => {
       if (this.state !== 'playing') return;
+      if (activePointerId !== null) return; // Ignore accidental second palm/finger touch on iPad!
       e.preventDefault();
       sound.ensureContext();
       const hit = hitTest(e.clientX, e.clientY);
       if (hit) {
+        activePointerId = e.pointerId;
+        downX = e.clientX;
+        downY = e.clientY;
         this.pressedItem = hit;
-        if (!hit.blocked) {
-          hit.scaleTarget = hit.baseScale * 1.12;
-        }
+        hit.scaleTarget = hit.baseScale * 1.12;
+      }
+    });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (this.state !== 'playing' || e.pointerId !== activePointerId || !this.pressedItem) return;
+      // Allow sliding finger slightly away to cancel selection (reduces accidental taps!)
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 18) {
+        clearPressed();
       }
     });
 
     const release = (e) => {
       if (this.state !== 'playing') {
-        this.pressedItem = null;
+        clearPressed();
         return;
       }
+      if (e.pointerId !== activePointerId) return;
       const target = this.pressedItem;
-      this.pressedItem = null;
-      if (target) {
-        target.scaleTarget = target.baseScale;
-        this.handleItemTap(target);
-      }
+      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+      clearPressed();
+      if (!target || moved > 18) return;
+
+      const now = performance.now();
+      if (now - lastCollectAt < 55) return; // Brief debounce against touch bounce double-taps
+      lastCollectAt = now;
+      this.handleItemTap(target);
     };
 
     this.canvas.addEventListener('pointerup', release);
-    this.canvas.addEventListener('pointercancel', () => {
-      if (this.pressedItem) {
-        this.pressedItem.scaleTarget = this.pressedItem.baseScale;
-        this.pressedItem = null;
-      }
-    });
+    this.canvas.addEventListener('pointercancel', clearPressed);
+    this.canvas.addEventListener('pointerleave', clearPressed);
   }
 
   loadLevel(index, { stayMenu = false } = {}) {
@@ -408,36 +459,15 @@ export class GrabGooseGame {
   }
 
   recomputeOcclusion() {
-    const active = this.items.filter((i) => !i.removed && !i.inStaging);
-    const aspect = this.width / Math.max(1, this.height);
-    for (const item of active) {
-      const rA = ITEM_MAP[item.typeId].radius;
-      const blockers = [];
-      for (const other of active) {
-        if (other === item || other.layer <= item.layer) continue;
-        const rB = ITEM_MAP[other.typeId].radius;
-        const dx = (item.x - other.x) * aspect;
-        const dy = item.y - other.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist < (rA + rB) * 0.54) {
-          blockers.push(other);
-        }
-      }
-      item.blockers = blockers;
-      item.blocked = blockers.length > 0;
+    // All exposed items are freely clickable and brightly rendered with no dimming shadow!
+    for (const item of this.items) {
+      item.blocked = false;
+      item.blockers = [];
     }
   }
 
   handleItemTap(item) {
     if (this.state !== 'playing' || item.removed) return;
-    if (!item.inStaging && item.blocked) {
-      sound.playBlocked();
-      item.shakeTimer = 0.28;
-      item.blockers.slice(0, 2).forEach((b) => {
-        b.glowTimer = 0.75;
-      });
-      return;
-    }
     this.collectItem(item);
   }
 
@@ -958,7 +988,7 @@ export class GrabGooseGame {
       if (!sp) {
         // Tiny warm placeholder circle only during the few ms a sprite is still decoding
         const r = item.baseSize * this.width * 0.34;
-        ctx.fillStyle = item.blocked ? 'rgba(92, 62, 38, 0.55)' : 'rgba(255, 198, 92, 0.85)';
+        ctx.fillStyle = 'rgba(255, 198, 92, 0.85)';
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.fill();
@@ -967,17 +997,14 @@ export class GrabGooseGame {
 
       const drawW = (item.baseSize * this.width * item.scale) / sp.innerRatio;
 
-      let imgToDraw = item.blocked ? sp.blocked : sp.free;
-      if (!item.blocked && (item === this.pressedItem || (item.glowTimer > 0 && Math.sin(elapsed * 22) > -0.15))) {
+      let imgToDraw = sp.free;
+      if (item === this.pressedItem || (item.glowTimer > 0 && Math.sin(elapsed * 22) > -0.15)) {
         imgToDraw = sp.glow;
       }
 
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(item.rot + extraRot);
-      if (sp.fallback && item.blocked) {
-        ctx.globalAlpha = 0.55;
-      }
       ctx.drawImage(imgToDraw, -drawW / 2, -drawW / 2, drawW, drawW);
       ctx.restore();
     }
