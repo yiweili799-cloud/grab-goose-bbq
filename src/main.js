@@ -2,7 +2,7 @@ import './style.css';
 import { GrabGooseGame, ITEM_MAP, LEVELS } from './game.js';
 import { sound } from './audio.js';
 
-const BEST_KEY = 'grab_goose_bbq_best_v3';
+const BEST_KEY = 'grab_goose_bbq_best_v4';
 let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
 
 const ambientEl = document.getElementById('ambient-bg');
@@ -12,9 +12,6 @@ if (ambientEl) {
   ambientEl.style.backgroundSize = 'cover';
   ambientEl.style.backgroundPosition = 'center';
 }
-document.querySelectorAll('[data-goose-icon]').forEach((img) => {
-  img.src = ITEM_MAP.goose.icon;
-});
 
 const stageEl = document.getElementById('stage-frame');
 const gameCanvas = document.getElementById('game-canvas');
@@ -58,7 +55,7 @@ function showToast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.add('show');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1500);
 }
 
 function formatTime(sec) {
@@ -107,7 +104,7 @@ const game = new GrabGooseGame(gameCanvas, fxCanvas, stagingEl, stageEl, slotCel
         return;
       }
       const img = document.createElement('img');
-      img.src = ITEM_MAP[data.typeId].icon;
+      img.src = game.icons[data.typeId];
       img.alt = ITEM_MAP[data.typeId].label;
       img.className = 'slot-item';
       if (data.state === 'flying') img.classList.add('entering');
@@ -131,7 +128,7 @@ const game = new GrabGooseGame(gameCanvas, fxCanvas, stagingEl, stageEl, slotCel
     document.getElementById('lose-badge').textContent = timeout ? '时间到' : '槽位已满';
     document.getElementById('lose-title').textContent = timeout ? '烤糊啦，再来一局！' : '差点就抓到了！';
     document.getElementById('lose-desc').textContent = timeout
-      ? '倒计时结束啦，手速再快一点就能抓到所有大白鹅！'
+      ? '倒计时结束啦，长按透视下层提前规划试试！'
       : canRescue
         ? '本局仅限 1 次急救机会，要不要移出 3 个再搏一把？'
         : '本局急救机会已用完，调整顺序重新挑战吧！';
@@ -140,6 +137,11 @@ const game = new GrabGooseGame(gameCanvas, fxCanvas, stagingEl, stageEl, slotCel
     document.getElementById('btn-rescue').style.display = canRescue ? 'block' : 'none';
     syncOverlays('lose');
   },
+});
+
+// Guarantee menu & win goose avatars render from the exact same sculpted 3D icon generator!
+document.querySelectorAll('[data-goose-icon]').forEach((img) => {
+  img.src = game.icons.goose;
 });
 
 let selectedLevel = 1;

@@ -1,40 +1,39 @@
-// True 3D rolling physics engine (Three.js + cannon-es) for 抓大鹅 · 烧烤摊
-// Thick rounded pillowy 3D meshes built directly from HD food sprites:
-// - Real 3D rolling, tumbling, bouncing, and swipe-to-stir!
-// - Zero drop shadows & zero occlusion dimming!
-// - Tap ANY visible exposed 3D item directly with anti-mistap drag protection!
+// v4.0 Sculpted 3D BBQ Grab-the-Goose (Three.js + cannon-es)
+// - 10 lively rounded sculpted 3D food models (Lathe + Tube + procedural crisp textures)
+// - Completely still when idle; rolling/tumbling physics trigger ONLY when you pick an item or shuffle!
+// - Long-press (260ms) turns the pressed upper item translucent to peek underneath without grabbing!
+// - Zero cast shadows, zero occlusion dimming, tap ANY visible exposed 3D piece!
 
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { sound } from './audio.js';
-import { ITEM_DEFS, ITEM_MAP, buildAllFoodPrototypes } from './mesh3d.js';
-import { SPRITE_DATA } from './sprites.js';
+import {
+  ITEM_DEFS,
+  ITEM_MAP,
+  createSculptMaterials,
+  buildSculptedItem,
+  generateSculptedIcons,
+} from './sculpt3d.js';
 
-export const ITEMS = ITEM_DEFS.map((d) => ({
-  ...d,
-  icon: SPRITE_DATA[d.id],
-}));
-
-export const ITEM_ICON_MAP = Object.fromEntries(ITEMS.map((i) => [i.id, i.icon]));
-export { ITEM_MAP };
+export { ITEM_DEFS, ITEM_MAP };
 
 export const LEVELS = [
   {
     id: 1,
     name: '热身开烤',
     timeSeconds: 240,
-    // 16 groups * 3 = 48 items
-    groups: { goose: 2, chicken: 2, corn: 2, lobster: 2, sausage: 2, skewer: 2, mushroom: 2, potato: 2 },
+    // 22 groups * 3 = 66 items
+    groups: { goose: 2, chicken: 3, corn: 3, lobster: 3, sausage: 3, skewer: 3, mushroom: 3, meatball: 2 },
     powerups: { remove: 1, magnet: 1, shuffle: 1 },
   },
   {
     id: 2,
     name: '烧烤地狱',
     timeSeconds: 480,
-    // 33 groups * 3 = 99 items
+    // 42 groups * 3 = 126 items
     groups: {
-      goose: 3, chicken: 3, corn: 3, lobster: 3, sausage: 3,
-      skewer: 3, drumstick: 3, rib: 3, mushroom: 3, potato: 3, meatball: 3,
+      goose: 3, chicken: 4, corn: 4, lobster: 4, sausage: 5,
+      skewer: 5, drumstick: 4, rib: 4, mushroom: 4, meatball: 5,
     },
     powerups: { remove: 1, magnet: 1, shuffle: 1 },
   },
@@ -42,19 +41,19 @@ export const LEVELS = [
     id: 3,
     name: '终极鹅王',
     timeSeconds: 600,
-    // 44 groups * 3 = 132 items
+    // 56 groups * 3 = 168 items
     groups: {
-      goose: 4, chicken: 4, corn: 4, lobster: 4, sausage: 4,
-      skewer: 4, drumstick: 4, rib: 4, mushroom: 4, potato: 4, meatball: 4,
+      goose: 4, chicken: 6, corn: 6, lobster: 6, sausage: 6,
+      skewer: 6, drumstick: 6, rib: 5, mushroom: 5, meatball: 6,
     },
     powerups: { remove: 1, magnet: 1, shuffle: 1 },
   },
 ];
 
 const MAX_SLOTS = 7;
-const GROUPS_PER_REWARD = 10;
+const GROUPS_PER_REWARD = 12; // Tougher reward pace!
 
-// Inner grill bounds mapped in 3D world space (calibrated to bg_bbq.webp's stainless steel grate)
+// Inner grill bounds mapped to bg_bbq.webp
 const GRILL_W = 5.45;
 const GRILL_D = 3.15;
 
@@ -81,87 +80,85 @@ export class GrabGooseGame {
     this.powerups = { remove: 1, magnet: 1, shuffle: 1 };
 
     this.items = [];
-    this.slots = []; // { uid, typeId, state: 'flying' | 'ready' | 'matching' }
+    this.slots = [];
     this.stagingItems = [];
     this.nextUid = 1;
     this.pressedItem = null;
-    this.prototypes = null;
-    this.pendingStart = null;
+    this.rollWakeTimer = 0; // Physics stays 100% frozen when 0!
+
+    // Long-press peek state
+    this.peekTimer = null;
+    this.isPeeking = false;
+    this.peekFadedItems = [];
+    this.peekHintItems = [];
 
     this.flyers = [];
     this.particles = [];
     this.popTexts = [];
-    this.images = {};
+    this.iconImages = {};
     this.lastFrame = performance.now();
     this.secAccum = 0;
     this.physAccum = 0;
-    this.shakeTimer = 0;
-    this.stirCooldown = 0;
 
     this.initThree();
     this.initPhysics();
+    this.mats = createSculptMaterials();
+    this.icons = generateSculptedIcons(this.mats);
+    this.preloadIconImages();
+
+    this.haloMat = new THREE.MeshBasicMaterial({
+      color: 0xffe042,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+
     this.bindEvents();
     this.resize();
-    this.preloadImages();
-
-    buildAllFoodPrototypes().then((protos) => {
-      this.prototypes = protos;
-      if (this.pendingStart !== null) {
-        const idx = this.pendingStart;
-        this.pendingStart = null;
-        this.startGame(idx);
-      } else {
-        this.loadLevel(this.levelIndex, { stayMenu: this.state === 'menu' });
-      }
-    });
+    this.loadLevel(this.levelIndex, { stayMenu: true });
 
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
   }
 
-  preloadImages() {
-    ITEMS.forEach((item) => {
+  preloadIconImages() {
+    for (const [id, dataUrl] of Object.entries(this.icons)) {
       const img = new Image();
-      img.onload = () => {
-        this.images[item.id] = img;
-      };
-      img.src = item.icon;
-      if (img.complete && img.naturalWidth > 0) {
-        this.images[item.id] = img;
-      }
-    });
+      img.src = dataUrl;
+      this.iconImages[id] = img;
+    }
   }
 
   initThree() {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
-      alpha: true, // Transparent WebGL overlays seamlessly onto bg_bbq.webp!
+      alpha: true,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    // Explicitly NO shadows as requested!
+    this.renderer.toneMappingExposure = 0.98;
+    // Strictly NO cast shadows as requested!
     this.renderer.shadowMap.enabled = false;
 
     this.scene = new THREE.Scene();
 
-    // Bright, even studio lighting so EVERY side of a rolling 3D piece stays vivid and appetizing
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xfff0dc, 1.95);
+    // Balanced bright studio lighting -> vivid sculpted volume on geese & meats, ZERO cast shadows
+    const hemi = new THREE.HemisphereLight(0xfffaf0, 0xe8d5bf, 1.15);
     this.scene.add(hemi);
 
-    const frontKey = new THREE.DirectionalLight(0xfffaf2, 0.92);
-    frontKey.position.set(2.5, 10, 4.5);
-    this.scene.add(frontKey);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
+    keyLight.position.set(2.8, 10, 4.2);
+    this.scene.add(keyLight);
 
-    const backFill = new THREE.DirectionalLight(0xffe8cc, 0.55);
-    backFill.position.set(-3, 5, -4);
-    this.scene.add(backFill);
+    const rimLight = new THREE.DirectionalLight(0xffdfb4, 0.45);
+    rimLight.position.set(-3.2, 5.5, -4.0);
+    this.scene.add(rimLight);
 
-    // Subtle near-top-down perspective matching bg_bbq.webp grill angle
     this.camera = new THREE.PerspectiveCamera(32, 1.35, 0.5, 40);
     this.baseCamPos = new THREE.Vector3(0, 9.6, 1.35);
     this.baseCamTarget = new THREE.Vector3(0, 0.25, 0);
@@ -174,28 +171,25 @@ export class GrabGooseGame {
 
   initPhysics() {
     this.world = new CANNON.World({
-      gravity: new CANNON.Vec3(0, -20, 0),
+      gravity: new CANNON.Vec3(0, -22, 0),
     });
     this.world.allowSleep = true;
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
     this.world.solver.iterations = 7;
 
-    // Low-friction bouncy rounded physics -> items love to roll, slide, and tumble!
     this.physMat = new CANNON.Material('food');
-    const foodContact = new CANNON.ContactMaterial(this.physMat, this.physMat, {
-      friction: 0.24,
-      restitution: 0.22,
+    const contact = new CANNON.ContactMaterial(this.physMat, this.physMat, {
+      friction: 0.28,
+      restitution: 0.2,
     });
-    this.world.addContactMaterial(foodContact);
-    this.world.defaultContactMaterial = foodContact;
+    this.world.addContactMaterial(contact);
+    this.world.defaultContactMaterial = contact;
 
-    // Floor at y = 0 (invisible steel wire grate plane)
     const floor = new CANNON.Body({ mass: 0, material: this.physMat });
     floor.addShape(new CANNON.Plane());
     floor.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
     this.world.addBody(floor);
 
-    // Four high invisible walls holding rolling 3D items snugly inside the silver grill rim
     const wallT = 0.5;
     const wallH = 6.0;
     const addWall = (x, z, sx, sz) => {
@@ -216,7 +210,6 @@ export class GrabGooseGame {
     this.height = Math.max(1, rect.height);
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
-    // Scale camera distance slightly so the 5.45 x 3.15 grill always fits cleanly inside the transparent box
     const distY = 9.45 * Math.max(1, 1.48 / Math.max(0.9, this.camera.aspect));
     this.baseCamPos.set(0, Math.min(11.4, distY), 1.32);
     this.camera.position.copy(this.baseCamPos);
@@ -235,9 +228,6 @@ export class GrabGooseGame {
     let activePointerId = null;
     let downX = 0;
     let downY = 0;
-    let lastMoveX = 0;
-    let lastMoveY = 0;
-    let isStirring = false;
     let lastCollectAt = 0;
 
     const pickItem = (clientX, clientY) => {
@@ -248,71 +238,97 @@ export class GrabGooseGame {
       );
       this.raycaster.setFromCamera(this.ndc, this.camera);
 
-      const meshes = [];
+      const pickMeshes = [];
       for (const item of this.items) {
         if (!item.removed && !item.inStaging && item.mesh) {
-          item.mesh.userData.ownerItem = item;
-          meshes.push(item.mesh);
+          item.mesh.traverse((child) => {
+            if (child.isMesh && !child.userData.isHalo) {
+              child.userData.ownerItem = item;
+              pickMeshes.push(child);
+            }
+          });
         }
       }
-      const hits = this.raycaster.intersectObjects(meshes, false);
+      const hits = this.raycaster.intersectObjects(pickMeshes, false);
       return hits.length > 0 ? hits[0].object.userData.ownerItem : null;
     };
 
     const setHighlight = (item) => {
       if (this.pressedItem && this.pressedItem !== item) {
-        if (this.pressedItem.haloMesh) this.pressedItem.haloMesh.visible = false;
+        this.clearHalo(this.pressedItem);
         this.pressedItem.scaleTarget = 1.0;
       }
       this.pressedItem = item;
-      if (item && item.haloMesh) {
-        item.haloMesh.visible = true;
-        item.scaleTarget = 1.13;
+      if (item) {
+        this.showHalo(item);
+        item.scaleTarget = 1.12;
       }
+    };
+
+    const clearLongPress = () => {
+      if (this.peekTimer) {
+        clearTimeout(this.peekTimer);
+        this.peekTimer = null;
+      }
+    };
+
+    const resetTouch = () => {
+      clearLongPress();
+      if (this.isPeeking) {
+        this.endPeek();
+      }
+      setHighlight(null);
+      activePointerId = null;
     };
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (this.state !== 'playing') return;
-      if (activePointerId !== null) return; // Anti-mistap single-finger lock for iPad
+      if (activePointerId !== null) return; // Anti-mistap single pointer lock
       e.preventDefault();
       sound.ensureContext();
+      const hit = pickItem(e.clientX, e.clientY);
+      if (!hit) return;
+
       activePointerId = e.pointerId;
       downX = e.clientX;
       downY = e.clientY;
-      lastMoveX = e.clientX;
-      lastMoveY = e.clientY;
-      isStirring = false;
-
-      const hit = pickItem(e.clientX, e.clientY);
       setHighlight(hit);
+
+      // Hold >= 260ms to peek underneath!
+      clearLongPress();
+      this.peekTimer = setTimeout(() => {
+        this.peekTimer = null;
+        if (this.pressedItem === hit && this.state === 'playing') {
+          this.startPeek(hit);
+        }
+      }, 260);
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
       if (this.state !== 'playing' || e.pointerId !== activePointerId) return;
-      const totalDist = Math.hypot(e.clientX - downX, e.clientY - downY);
-      if (totalDist > 16) {
-        if (!isStirring) {
-          isStirring = true;
-          setHighlight(null); // Cancel grab -> switch seamlessly to rolling stir!
-        }
-        const dx = e.clientX - lastMoveX;
-        const dy = e.clientY - lastMoveY;
-        lastMoveX = e.clientX;
-        lastMoveY = e.clientY;
-        this.applyStirRoll(e.clientX, e.clientY, dx, dy);
+      // Slide finger away slightly to cancel grab (reduces accidental taps!)
+      if (!this.isPeeking && Math.hypot(e.clientX - downX, e.clientY - downY) > 18) {
+        resetTouch();
       }
     });
 
     const release = (e) => {
       if (e.pointerId !== activePointerId) return;
+      clearLongPress();
+
+      if (this.isPeeking) {
+        this.endPeek();
+        setHighlight(null);
+        activePointerId = null;
+        return; // Long-press peek NEVER accidentally grabs the item!
+      }
+
       const target = this.pressedItem;
-      const didStir = isStirring;
       const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
       setHighlight(null);
       activePointerId = null;
-      isStirring = false;
 
-      if (this.state !== 'playing' || didStir || dist > 16 || !target) return;
+      if (this.state !== 'playing' || dist > 18 || !target) return;
 
       const now = performance.now();
       if (now - lastCollectAt < 55) return;
@@ -321,50 +337,119 @@ export class GrabGooseGame {
     };
 
     this.canvas.addEventListener('pointerup', release);
-    this.canvas.addEventListener('pointercancel', () => {
-      setHighlight(null);
-      activePointerId = null;
-      isStirring = false;
-    });
-    this.canvas.addEventListener('pointerleave', () => {
-      setHighlight(null);
-      activePointerId = null;
-      isStirring = false;
-    });
+    this.canvas.addEventListener('pointercancel', resetTouch);
+    this.canvas.addEventListener('pointerleave', resetTouch);
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  // Real interactive 3D rolling push when swiping across the grill!
-  applyStirRoll(clientX, clientY, dx, dy) {
-    const rect = this.canvas.getBoundingClientRect();
-    const nx = (clientX - rect.left) / rect.width - 0.5;
-    const nz = (clientY - rect.top) / rect.height - 0.5;
-    const wx = nx * GRILL_W;
-    const wz = nz * GRILL_D;
-
-    const ix = THREE.MathUtils.clamp(dx * 0.16, -3.5, 3.5);
-    const iz = THREE.MathUtils.clamp(dy * 0.16, -3.5, 3.5);
-
-    if (Math.hypot(dx, dy) > 10 && this.stirCooldown <= 0) {
-      sound.playLand();
-      this.stirCooldown = 0.22;
+  // Clone materials on demand when making an item translucent for X-ray peek
+  setItemOpacity(item, alpha) {
+    if (!item.mesh) return;
+    if (alpha < 1) {
+      if (!item.peekCloned) {
+        item.origMaterials = [];
+        item.mesh.traverse((child) => {
+          if (child.isMesh && !child.userData.isHalo && child.material) {
+            item.origMaterials.push([child, child.material]);
+            const clone = child.material.clone();
+            clone.transparent = true;
+            clone.depthWrite = false;
+            child.material = clone;
+          }
+        });
+        item.peekCloned = true;
+      }
+      item.mesh.traverse((child) => {
+        if (child.isMesh && !child.userData.isHalo && child.material) {
+          child.material.opacity = alpha;
+        }
+      });
+    } else if (item.peekCloned && item.origMaterials) {
+      item.origMaterials.forEach(([child, orig]) => {
+        child.material.dispose();
+        child.material = orig;
+      });
+      item.origMaterials = null;
+      item.peekCloned = false;
     }
+  }
+
+  startPeek(centerItem) {
+    this.isPeeking = true;
+    this.clearHalo(centerItem);
+    centerItem.scaleTarget = 1.05;
+    if (navigator.vibrate) {
+      try { navigator.vibrate(12); } catch {}
+    }
+    sound.playPick(3);
+
+    const cx = centerItem.body ? centerItem.body.position.x : centerItem.mesh.position.x;
+    const cy = centerItem.body ? centerItem.body.position.y : centerItem.mesh.position.y;
+    const cz = centerItem.body ? centerItem.body.position.z : centerItem.mesh.position.z;
+
+    this.peekFadedItems = [centerItem];
+    this.peekHintItems = [];
 
     for (const item of this.items) {
-      if (item.removed || item.inStaging || !item.body) continue;
-      const d = Math.hypot(item.body.position.x - wx, item.body.position.z - wz);
-      if (d < 2.1) {
-        const falloff = 1 - d / 2.1;
-        item.body.wakeUp();
-        item.body.velocity.x += ix * falloff * 1.45;
-        item.body.velocity.z += iz * falloff * 1.45;
-        item.body.velocity.y += Math.min(2.2, Math.hypot(ix, iz) * falloff * 0.65);
-        item.body.angularVelocity.x += iz * falloff * 2.1;
-        item.body.angularVelocity.z -= ix * falloff * 2.1;
+      if (item.removed || item.inStaging || item === centerItem || !item.body) continue;
+      const distXZ = Math.hypot(item.body.position.x - cx, item.body.position.z - cz);
+      if (distXZ < 1.15) {
+        if (item.body.position.y >= cy - 0.18) {
+          // Fade neighboring upper items blocking sightline too
+          this.peekFadedItems.push(item);
+        } else {
+          // Highlight revealed lower-layer items underneath with warm gold halo!
+          this.peekHintItems.push(item);
+          this.showHalo(item);
+        }
       }
+    }
+
+    this.peekFadedItems.forEach((it) => this.setItemOpacity(it, 0.2));
+    this.cb.onToast('透视下层中 · 松手恢复');
+  }
+
+  endPeek() {
+    this.isPeeking = false;
+    this.peekFadedItems.forEach((it) => {
+      this.setItemOpacity(it, 1);
+      it.scaleTarget = 1.0;
+    });
+    this.peekHintItems.forEach((it) => this.clearHalo(it));
+    this.peekFadedItems = [];
+    this.peekHintItems = [];
+  }
+
+  showHalo(item) {
+    if (!item.mesh) return;
+    if (item.haloGroup) {
+      item.haloGroup.visible = true;
+      return;
+    }
+    const group = new THREE.Group();
+    group.userData.isHalo = true;
+    item.mesh.traverse((child) => {
+      if (child.isMesh && !child.userData.isHalo && child.geometry) {
+        const clone = new THREE.Mesh(child.geometry, this.haloMat);
+        clone.position.copy(child.position);
+        clone.rotation.copy(child.rotation);
+        clone.scale.copy(child.scale).multiplyScalar(1.13);
+        clone.userData.isHalo = true;
+        group.add(clone);
+      }
+    });
+    item.haloGroup = group;
+    item.mesh.add(group);
+  }
+
+  clearHalo(item) {
+    if (item && item.haloGroup) {
+      item.haloGroup.visible = false;
     }
   }
 
   clearItems() {
+    this.endPeek();
     for (const item of this.items) {
       if (item.mesh) this.scene.remove(item.mesh);
       if (item.body) this.world.removeBody(item.body);
@@ -379,14 +464,14 @@ export class GrabGooseGame {
     this.stagingEl.innerHTML = '';
     this.stagingEl.classList.remove('has-items');
     this.pressedItem = null;
+    this.rollWakeTimer = 0;
   }
 
   loadLevel(index, { stayMenu = false } = {}) {
     this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
-    if (!this.prototypes) return;
-
     this.clearItems();
     const cfg = LEVELS[this.levelIndex];
+
     this.score = 0;
     this.combo = 0;
     this.triplesCleared = 0;
@@ -397,9 +482,7 @@ export class GrabGooseGame {
 
     const pool = [];
     for (const [typeId, groupCount] of Object.entries(cfg.groups)) {
-      for (let i = 0; i < groupCount * 3; i++) {
-        pool.push(typeId);
-      }
+      for (let i = 0; i < groupCount * 3; i++) pool.push(typeId);
     }
     for (let pass = 0; pass < 2; pass++) {
       for (let i = pool.length - 1; i > 0; i--) {
@@ -411,35 +494,40 @@ export class GrabGooseGame {
     this.totalItems = pool.length;
     this.clearedItems = 0;
 
-    // Spawn 3D items in tumbling layers so they roll naturally into a full vibrant grill pile!
+    // Spawn in neat layered height bands inside the grill grate
     pool.forEach((typeId, idx) => {
-      const layer = Math.floor(idx / 15);
-      const x = (Math.random() - 0.5) * (GRILL_W - 1.15);
-      const z = (Math.random() - 0.5) * (GRILL_D - 1.0);
-      const y = 0.55 + layer * 0.62 + Math.random() * 0.25;
+      const layer = Math.floor(idx / 16);
+      const x = (Math.random() - 0.5) * (GRILL_W - 1.0);
+      const z = (Math.random() - 0.5) * (GRILL_D - 0.85);
+      const y = 0.48 + layer * 0.55 + Math.random() * 0.16;
       this.spawn3DItem(typeId, x, y, z);
     });
 
-    // Pre-step physics so the pile starts settled yet lively & ready to roll!
-    for (let s = 0; s < 85; s++) {
+    // Pre-settle pile BEFORE showing, then put ALL bodies to sleep -> 100% STILL until clicked!
+    for (let s = 0; s < 105; s++) {
       this.world.step(1 / 60);
     }
 
-    // Place 1 cute white goose prominently near top center so players see it right away
+    // Place 1 adorable white goose visibly on top so players greet the mascot immediately
     const geese = this.items.filter((i) => i.typeId === 'goose');
     if (geese.length > 0 && geese[0].body) {
-      geese[0].body.position.set(0.3, 1.55, -0.1);
-      geese[0].body.quaternion.setFromEuler(-Math.PI / 2, 0.2, 0);
+      geese[0].body.position.set(0.25, 1.8, -0.05);
+      geese[0].body.quaternion.setFromEuler(0.18, -0.55, 0.08);
       geese[0].body.velocity.set(0, 0, 0);
-      geese[0].body.wakeUp();
+      geese[0].body.angularVelocity.set(0, 0, 0);
     }
 
+    // Freeze everything cleanly at rest until player taps an item or shuffles!
     this.items.forEach((it) => {
-      if (it.mesh && it.body) {
+      if (it.body) {
+        it.body.velocity.set(0, 0, 0);
+        it.body.angularVelocity.set(0, 0, 0);
+        it.body.sleep();
         it.mesh.position.copy(it.body.position);
         it.mesh.quaternion.copy(it.body.quaternion);
       }
     });
+    this.rollWakeTimer = 0;
 
     this.state = stayMenu ? 'menu' : 'playing';
     this.emitHud();
@@ -447,50 +535,41 @@ export class GrabGooseGame {
   }
 
   spawn3DItem(typeId, x, y, z) {
-    const proto = this.prototypes[typeId];
-    const def = proto.def;
-
-    const mesh = new THREE.Mesh(proto.geometry, proto.materials);
-    const haloMesh = new THREE.Mesh(proto.geometry, proto.glowMat);
-    haloMesh.scale.setScalar(1.09);
-    haloMesh.visible = false;
-    mesh.add(haloMesh);
+    const def = ITEM_MAP[typeId];
+    const mesh = buildSculptedItem(typeId, this.mats);
     this.scene.add(mesh);
 
-    // Flattened solid collider matching each 3D piece's true thickness:
-    // Items tumble and roll wildly during tosses/swipes, then naturally settle face-up or tilted showing the HD food art!
+    const [hx, hy, hz] = def.colSize;
     const body = new CANNON.Body({
       mass: def.weight,
       material: this.physMat,
-      linearDamping: 0.18,
-      angularDamping: 0.24,
+      linearDamping: 0.22,
+      angularDamping: 0.28,
     });
-    const r = def.colRadius * 0.82;
-    const halfThick = Math.max(0.11, (def.depth + def.bevel * 1.6) * 0.55);
-    body.addShape(new CANNON.Box(new CANNON.Vec3(r, r * 0.9, halfThick)));
-
+    body.addShape(new CANNON.Box(new CANNON.Vec3(hx * 0.85, hy * 0.85, hz * 0.85)));
     body.position.set(x, y, z);
-    // Start gently angled face-up so the initial pile immediately bursts with appetizing detail!
     body.quaternion.setFromEuler(
-      -Math.PI / 2 + (Math.random() - 0.5) * 0.42,
-      (Math.random() - 0.5) * 0.35,
-      Math.random() * Math.PI * 2
+      (Math.random() - 0.5) * 0.45,
+      Math.random() * Math.PI * 2,
+      (Math.random() - 0.5) * 0.4
     );
-    body.sleepSpeedLimit = 0.22;
-    body.sleepTimeLimit = 0.55;
+    body.sleepSpeedLimit = 0.25;
+    body.sleepTimeLimit = 0.45;
     this.world.addBody(body);
 
     const item = {
       uid: this.nextUid++,
       typeId,
       mesh,
-      haloMesh,
       body,
+      haloGroup: null,
       removed: false,
       inStaging: false,
       scale: 1.0,
       scaleTarget: 1.0,
       glowTimer: 0,
+      peekCloned: false,
+      origMaterials: null,
     };
     this.items.push(item);
     return item;
@@ -526,27 +605,29 @@ export class GrabGooseGame {
       const sp = this.projectToScreen(item.mesh.position);
       fromX = sp.x;
       fromY = sp.y;
-
       const holePos = item.body ? item.body.position.clone() : item.mesh.position.clone();
+
       if (item.body) {
         this.world.removeBody(item.body);
         item.body = null;
       }
       this.scene.remove(item.mesh);
 
-      // Gentle avalanche roll impulse: neighbors happily roll toward the newly opened gap!
+      // CLICK-TRIGGERED ROLLING! Picking this item wakes neighbors & tumbles them smoothly into the gap!
+      this.rollWakeTimer = 1.9;
       for (const other of this.items) {
         if (!other.removed && !other.inStaging && other.body) {
           const dx = holePos.x - other.body.position.x;
           const dz = holePos.z - other.body.position.z;
           const dist = Math.hypot(dx, dz);
-          if (dist < 2.2 && dist > 0.05) {
+          if (dist < 2.6 && dist > 0.04) {
             other.body.wakeUp();
-            const pull = (1 - dist / 2.2) * 1.65;
-            other.body.velocity.x += (dx / dist) * pull;
-            other.body.velocity.z += (dz / dist) * pull;
-            other.body.angularVelocity.x += (dz / dist) * pull * 1.6;
-            other.body.angularVelocity.z -= (dx / dist) * pull * 1.6;
+            const strength = (1 - dist / 2.6) * 2.1;
+            other.body.velocity.x += (dx / dist) * strength;
+            other.body.velocity.z += (dz / dist) * strength;
+            other.body.velocity.y += strength * 0.45;
+            other.body.angularVelocity.x += (dz / dist) * strength * 2.4;
+            other.body.angularVelocity.z -= (dx / dist) * strength * 2.4;
           }
         }
       }
@@ -564,7 +645,6 @@ export class GrabGooseGame {
 
     const entry = { uid: item.uid, typeId: item.typeId, state: 'flying' };
     this.slots.splice(insertIdx, 0, entry);
-
     if (!fromMagnet) sound.playPick(this.combo);
 
     const cell = this.slotCells[Math.min(insertIdx, this.slotCells.length - 1)];
@@ -581,7 +661,7 @@ export class GrabGooseGame {
       entry,
       ghosts: [],
       ghostAccum: 0,
-      spin: (Math.random() > 0.5 ? 1 : -1) * Math.PI * 1.2,
+      spin: (Math.random() > 0.5 ? 1 : -1) * Math.PI * 1.1,
     });
 
     this.cb.onSlotsChange(this.slots, insertIdx);
@@ -637,7 +717,6 @@ export class GrabGooseGame {
       }, 210);
       return;
     }
-
     this.checkWinOrLose();
   }
 
@@ -764,7 +843,7 @@ export class GrabGooseGame {
       btn.className = 'staging-item';
       btn.setAttribute('aria-label', `暂存的${def.label}`);
       const img = document.createElement('img');
-      img.src = ITEM_ICON_MAP[slotItem.typeId];
+      img.src = this.icons[slotItem.typeId];
       img.alt = def.label;
       btn.appendChild(img);
 
@@ -858,7 +937,6 @@ export class GrabGooseGame {
     return true;
   }
 
-  // True 3D wok-toss shuffle: launches every item upward with wild rolling spin!
   useShuffle() {
     if (this.state !== 'playing') return false;
     if (this.powerups.shuffle <= 0) {
@@ -870,24 +948,24 @@ export class GrabGooseGame {
     this.powerups.shuffle--;
     sound.playShuffle();
     this.triggerShake();
+    this.rollWakeTimer = 2.6;
 
     for (const item of this.items) {
       if (!item.removed && !item.inStaging && item.body) {
         item.body.wakeUp();
         item.body.velocity.set(
           (Math.random() - 0.5) * 9.5,
-          6.8 + Math.random() * 5.2,
-          (Math.random() - 0.5) * 7.5
+          6.8 + Math.random() * 5.0,
+          (Math.random() - 0.5) * 7.2
         );
         item.body.angularVelocity.set(
-          (Math.random() - 0.5) * 14,
-          (Math.random() - 0.5) * 14,
-          (Math.random() - 0.5) * 14
+          (Math.random() - 0.5) * 12,
+          (Math.random() - 0.5) * 12,
+          (Math.random() - 0.5) * 12
         );
       }
     }
 
-    // Highlight one matching item briefly to help spot it after the roll!
     if (this.slots.length > 0) {
       const needType = this.slots[this.slots.length - 1].typeId;
       const hint = this.items.find((i) => !i.removed && !i.inStaging && i.typeId === needType);
@@ -899,7 +977,6 @@ export class GrabGooseGame {
   }
 
   triggerShake() {
-    this.shakeTimer = 0.28;
     this.stageEl.classList.remove('shake');
     void this.stageEl.offsetWidth;
     this.stageEl.classList.add('shake');
@@ -908,10 +985,6 @@ export class GrabGooseGame {
   startGame(levelIdx = this.levelIndex) {
     sound.ensureContext();
     sound.startBgm();
-    if (!this.prototypes) {
-      this.pendingStart = levelIdx;
-      return;
-    }
     this.loadLevel(levelIdx, { stayMenu: false });
     this.state = 'playing';
     this.cb.onStateChange('playing');
@@ -952,15 +1025,11 @@ export class GrabGooseGame {
     const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
 
-    if (this.stirCooldown > 0) this.stirCooldown -= dt;
-
-    // Auto-resize if viewport changed
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0 && (Math.abs(rect.width - this.width) > 1 || Math.abs(rect.height - this.height) > 1)) {
       this.resize();
     }
 
-    // Countdown timer
     if (this.state === 'playing') {
       this.secAccum += dt;
       if (this.secAccum >= 1) {
@@ -980,8 +1049,10 @@ export class GrabGooseGame {
       }
     }
 
-    // Step 3D rolling physics
-    if (this.state === 'playing' || this.state === 'menu') {
+    // Only simulate rolling physics during the window triggered by a click or shuffle!
+    // When idle (rollWakeTimer === 0), everything stays completely calm and still.
+    if (this.state === 'playing' && this.rollWakeTimer > 0) {
+      this.rollWakeTimer = Math.max(0, this.rollWakeTimer - dt);
       this.physAccum += dt;
       const fixed = 1 / 60;
       let steps = 0;
@@ -990,9 +1061,17 @@ export class GrabGooseGame {
         this.physAccum -= fixed;
         steps++;
       }
+      if (this.rollWakeTimer === 0) {
+        for (const it of this.items) {
+          if (it.body) {
+            it.body.velocity.set(0, 0, 0);
+            it.body.angularVelocity.set(0, 0, 0);
+            it.body.sleep();
+          }
+        }
+      }
     }
 
-    // Sync 3D meshes to rolling rigid bodies + gentle containment clamp
     const halfW = GRILL_W * 0.5 - 0.34;
     const halfD = GRILL_D * 0.5 - 0.34;
     const elapsed = now * 0.001;
@@ -1002,14 +1081,14 @@ export class GrabGooseGame {
 
       if (Math.abs(item.body.position.x) > halfW) {
         item.body.position.x = Math.sign(item.body.position.x) * halfW;
-        item.body.velocity.x *= -0.35;
+        item.body.velocity.x *= -0.3;
       }
       if (Math.abs(item.body.position.z) > halfD) {
         item.body.position.z = Math.sign(item.body.position.z) * halfD;
-        item.body.velocity.z *= -0.35;
+        item.body.velocity.z *= -0.3;
       }
-      if (item.body.position.y < -0.2) {
-        item.body.position.y = 0.6;
+      if (item.body.position.y < -0.15) {
+        item.body.position.y = 0.5;
         item.body.velocity.y = 0;
       }
 
@@ -1021,9 +1100,10 @@ export class GrabGooseGame {
 
       if (item.glowTimer > 0) {
         item.glowTimer = Math.max(0, item.glowTimer - dt);
-        if (item.haloMesh) item.haloMesh.visible = Math.sin(elapsed * 18) > -0.15;
-      } else if (item !== this.pressedItem && item.haloMesh) {
-        item.haloMesh.visible = false;
+        if (Math.sin(elapsed * 18) > -0.15) this.showHalo(item);
+        else this.clearHalo(item);
+      } else if (item !== this.pressedItem && !this.peekHintItems.includes(item)) {
+        this.clearHalo(item);
       }
     }
 
@@ -1054,7 +1134,7 @@ export class GrabGooseGame {
         f.ghosts.push({ x, y, size: size * 0.9, alpha: 0.4 });
       }
 
-      const img = this.images[f.typeId];
+      const img = this.iconImages[f.typeId];
       if (img) {
         for (const g of f.ghosts) {
           g.alpha -= dt * 1.9;
