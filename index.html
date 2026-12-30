@@ -7,20 +7,41 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="抓大鹅" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#9c9a92" />
-  <meta name="description" content="抓大鹅烧烤摊主题 3D 物理堆叠三消小游戏，适配手机与 iPad，点击即可开玩！" />
+  <meta name="theme-color" content="#c9beae" />
+  <meta name="description" content="抓大鹅烧烤摊主题高清分层遮挡三消小游戏，适配手机与 iPad！" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff8a24'/%3E%3Ccircle cx='34' cy='38' r='17' fill='%23ffffff'/%3E%3Cpath d='M28 32c-4-9-2-18 4-19s8 4 8 10' fill='none' stroke='%23ffffff' stroke-width='9' stroke-linecap='round'/%3E%3Ccircle cx='34' cy='15' r='7' fill='%23ffffff'/%3E%3Cpath d='M27 15l-9 3 9 3z' fill='%23ff5722'/%3E%3Ccircle cx='32' cy='14' r='2' fill='%23222'/%3E%3C/svg%3E" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <title>抓大鹅 · 烧烤摊</title>
 </head>
 <body>
   <div id="app">
-    <canvas id="game-canvas" aria-label="抓大鹅 3D 烧烤炉游戏画面"></canvas>
+    <!-- Ambient stone-tile backdrop for iPad / desktop widescreen -->
+    <div class="ambient-bg" aria-hidden="true"></div>
 
-    <!-- Flying item trails & puff smoke VFX layer -->
+    <!-- Locked 9:16 BBQ Stall Stage so sprites align perfectly with the grill grate on every screen -->
+    <main id="stage-frame" class="stage-frame">
+      <img src="./sprites/bg_bbq.jpg" alt="" class="stage-bg" draggable="false" />
+
+      <!-- Interactive palm-leaf fan hotspot -->
+      <button id="fan-hotspot" class="fan-hotspot" aria-label="轻点蒲扇扇风" title="扇风旺炭火"></button>
+
+      <!-- Subtle pulsing charcoal glow under the pile -->
+      <div id="ember-glow" class="ember-glow" aria-hidden="true"></div>
+
+      <!-- Subtle rising smoke/steam wisps -->
+      <div id="steam-layer" class="steam-layer" aria-hidden="true"></div>
+
+      <!-- Staging tray above the grill when using 移出 power-up -->
+      <div id="staging-bar" class="staging-bar" aria-label="移出暂存区"></div>
+
+      <!-- Main layered BBQ food pile -->
+      <div id="grill-pile" class="grill-pile" role="region" aria-label="烧烤炉食材堆"></div>
+    </main>
+
+    <!-- Flying item trails, white smoke puffs & floating score pops -->
     <div id="fx-layer" aria-hidden="true"></div>
 
-    <!-- Top HUD matching reference video -->
+    <!-- Top HUD -->
     <header class="hud-top">
       <div class="hud-left">
         <button id="btn-pause" class="round-btn" aria-label="暂停游戏" title="暂停">
@@ -33,18 +54,15 @@
 
       <div id="timer-pill" class="timer-pill" aria-live="polite">
         <span class="alarm-icon" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="32" height="32">
-            <!-- Bell ears -->
+          <svg viewBox="0 0 32 32" width="30" height="30">
             <circle cx="8" cy="7.5" r="4.2" fill="#f39c12" stroke="#5b2d0c" stroke-width="2.2"/>
             <circle cx="24" cy="7.5" r="4.2" fill="#f39c12" stroke="#5b2d0c" stroke-width="2.2"/>
-            <!-- Clock body -->
             <circle cx="16" cy="17.5" r="11" fill="#ff7043" stroke="#5b2d0c" stroke-width="2.3"/>
             <circle cx="16" cy="17.5" r="7.8" fill="#fffaf0"/>
-            <!-- Hands -->
             <path d="M16 12.2v5.4l3.5 2.2" fill="none" stroke="#5b2d0c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </span>
-        <span id="timer-text" class="timer-text">10:00</span>
+        <span id="timer-text" class="timer-text">8:00</span>
       </div>
 
       <div class="hud-right">
@@ -69,16 +87,17 @@
       </div>
     </header>
 
-    <!-- Minimal floating sub-status chip -->
+    <!-- Status ribbon -->
     <div class="status-ribbon" aria-live="polite">
-      <span id="remain-chip" class="mini-chip">剩余 0</span>
+      <span id="remain-chip" class="mini-chip">剩余 165</span>
       <span id="score-chip" class="mini-chip gold">0 分</span>
+      <span id="reward-chip" class="mini-chip reward">消 10 组奖道具</span>
     </div>
 
-    <!-- Floating toast notification -->
+    <!-- Floating toast -->
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <!-- Bottom Tray + Power-up Buttons matching reference video -->
+    <!-- Bottom 7-slot Tray & 3 Candy Power-up Buttons -->
     <footer class="hud-bottom">
       <div class="tray-frame">
         <div id="slots-bar" class="slots-bar" role="list" aria-label="消除槽位">
@@ -94,21 +113,20 @@
 
       <div class="powerup-row">
         <button id="btn-remove" class="power-btn green" aria-label="移出道具">
-          <span class="power-badge" id="badge-remove">2</span>
+          <span class="power-badge" id="badge-remove">1</span>
           <span class="power-icon" aria-hidden="true">
-            <svg viewBox="0 0 48 48" width="38" height="38">
+            <svg viewBox="0 0 48 48" width="40" height="40">
               <path d="M18 11L6 22l12 11v-7h12c5.5 0 8.5 3 8.5 7.5 0 1.4-.3 2.5-.8 3.5 3.6-2.4 5.8-6.4 5.8-11.2 0-8-5.4-13.8-14-13.8H18v-1z"
                 fill="#ffe548" stroke="#2d6e09" stroke-width="3" stroke-linejoin="round"/>
-              <path d="M18 13L8.5 22 18 30.5" fill="none" stroke="#fff9c4" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
             </svg>
           </span>
           <span class="power-label">移出</span>
         </button>
 
         <button id="btn-magnet" class="power-btn blue" aria-label="凑齐道具">
-          <span class="power-badge" id="badge-magnet">2</span>
+          <span class="power-badge" id="badge-magnet">1</span>
           <span class="power-icon" aria-hidden="true">
-            <svg viewBox="0 0 48 48" width="38" height="38">
+            <svg viewBox="0 0 48 48" width="40" height="40">
               <path d="M11 12h9v13c0 3 1.8 4.8 4 4.8s4-1.8 4-4.8V12h9v13c0 8.2-5.4 13.5-13 13.5S11 33.2 11 25V12z"
                 fill="#ff4d42" stroke="#084c82" stroke-width="3" stroke-linejoin="round"/>
               <rect x="11" y="9" width="9" height="7" rx="1.5" fill="#e8f4fc" stroke="#084c82" stroke-width="2.6"/>
@@ -119,9 +137,9 @@
         </button>
 
         <button id="btn-shuffle" class="power-btn orange" aria-label="打乱道具">
-          <span class="power-badge" id="badge-shuffle">2</span>
+          <span class="power-badge" id="badge-shuffle">1</span>
           <span class="power-icon" aria-hidden="true">
-            <svg viewBox="0 0 48 48" width="38" height="38">
+            <svg viewBox="0 0 48 48" width="40" height="40">
               <path d="M14 27c2-7 8-12 16-12M34 22c-2 8-8 14-16 14" fill="none" stroke="#fff3c4" stroke-width="3.2" stroke-linecap="round"/>
               <circle cx="24" cy="14" r="6.2" fill="#e678ff" stroke="#6f1d8c" stroke-width="2.6"/>
               <circle cx="14" cy="30" r="6.2" fill="#c354ff" stroke="#6f1d8c" stroke-width="2.6"/>
@@ -136,25 +154,28 @@
       </div>
     </footer>
 
-    <!-- Start Menu Overlay (transparent backdrop shows live 3D BBQ pile!) -->
+    <!-- Start Menu Overlay -->
     <div id="overlay-menu" class="overlay">
       <div class="modal-card menu-card">
-        <div class="brand-badge">夜市限定 · 3D 烧烤摊</div>
+        <div class="hero-goose-wrap">
+          <img src="./sprites/goose.png" alt="大白鹅" class="hero-goose" />
+        </div>
+        <div class="brand-badge">高清重制 · 分层遮挡版</div>
         <h1 class="game-title">抓大鹅</h1>
-        <p class="game-subtitle">点出 3 个相同烤物即可消除，<br />找出藏在烤架里的<strong>大白鹅</strong>！</p>
+        <p class="game-subtitle">底层压暗不可点，先移开上层烤物！<br />凑齐 3 个相同即可消除，道具限量靠实力赢。</p>
 
         <div class="level-picker" role="group" aria-label="选择关卡">
           <button class="level-btn" data-level="0">
-            <span class="lv-name">新手开烤</span>
-            <span class="lv-meta">54 个 · 5 分钟</span>
+            <span class="lv-name">热身开烤</span>
+            <span class="lv-meta">66 个 · 5 层</span>
           </button>
           <button class="level-btn active" data-level="1">
-            <span class="lv-name">原味夜市</span>
-            <span class="lv-meta">114 个 · 10 分钟</span>
+            <span class="lv-name">烧烤地狱</span>
+            <span class="lv-meta">165 个 · 6 层</span>
           </button>
           <button class="level-btn" data-level="2">
-            <span class="lv-name">爆满狂欢</span>
-            <span class="lv-meta">150 个 · 10 分钟</span>
+            <span class="lv-name">终极鹅王</span>
+            <span class="lv-meta">231 个 · 8 层</span>
           </button>
         </div>
 
@@ -167,7 +188,7 @@
     <div id="overlay-pause" class="overlay hidden">
       <div class="modal-card">
         <h2 class="modal-title">暂停中</h2>
-        <p class="modal-desc">先扇扇风，休息一下再继续烤～</p>
+        <p class="modal-desc">先扇扇风，看清压在下面的烤物再继续～</p>
         <div class="modal-actions">
           <button id="btn-resume" class="cta-btn">继续游戏</button>
           <button id="btn-pause-restart" class="secondary-btn">重开本关</button>
@@ -179,7 +200,10 @@
     <!-- Win Overlay -->
     <div id="overlay-win" class="overlay hidden">
       <div class="modal-card">
-        <div class="brand-badge win">通关成功</div>
+        <div class="hero-goose-wrap small">
+          <img src="./sprites/goose.png" alt="大白鹅" class="hero-goose" />
+        </div>
+        <div class="brand-badge win">真 · 大神通关</div>
         <h2 class="modal-title">抓到大鹅啦！</h2>
         <div class="stat-grid">
           <div class="stat-box">
@@ -207,7 +231,7 @@
       <div class="modal-card">
         <div class="brand-badge lose" id="lose-badge">槽位已满</div>
         <h2 class="modal-title" id="lose-title">差点就抓到了！</h2>
-        <p class="modal-desc" id="lose-desc">还差一点点就能清光烤架，要不要移出 3 个继续抢救一下？</p>
+        <p class="modal-desc" id="lose-desc">本局仅限 1 次急救机会，要不要移出 3 个再搏一把？</p>
         <div class="stat-grid two">
           <div class="stat-box">
             <span class="stat-val" id="lose-score">0</span>
@@ -219,8 +243,8 @@
           </div>
         </div>
         <div class="modal-actions">
-          <button id="btn-rescue" class="cta-btn green">移出急救继续</button>
-          <button id="btn-lose-restart" class="secondary-btn">重新开始</button>
+          <button id="btn-rescue" class="cta-btn green">唯一急救（移出3个）</button>
+          <button id="btn-lose-restart" class="secondary-btn">重新挑战</button>
         </div>
       </div>
     </div>

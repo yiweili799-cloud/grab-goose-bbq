@@ -1,495 +1,672 @@
-import * as THREE from 'three';
-import * as CANNON from 'cannon-es';
-import { createAllTextures } from './textures.js';
-import { ITEM_MAP, ITEM_TYPES, createMaterials, buildItemMesh, generateItemIcons } from './models.js';
-import { GRILL_BOUNDS, buildBbqScene } from './scene.js';
+// High-res layered BBQ Grab-the-Goose engine with real occlusion rules & challenging difficulty
+
 import { sound } from './audio.js';
+
+export const ITEMS = [
+  { id: 'goose', label: '大白鹅', size: 22.5, radius: 10.6, icon: './sprites/goose.png' },
+  { id: 'chicken', label: '烤全鸡', size: 24.5, radius: 11.4, icon: './sprites/chicken.png' },
+  { id: 'corn', label: '烤玉米', size: 22.5, radius: 10.2, icon: './sprites/corn.png' },
+  { id: 'lobster', label: '小龙虾', size: 24.0, radius: 11.0, icon: './sprites/lobster.png' },
+  { id: 'sausage', label: '烤香肠', size: 20.5, radius: 9.2, icon: './sprites/sausage.png' },
+  { id: 'skewer', label: '羊肉串', size: 23.0, radius: 9.6, icon: './sprites/skewer.png' },
+  { id: 'drumstick', label: '大鸡腿', size: 21.5, radius: 9.8, icon: './sprites/drumstick.png' },
+  { id: 'rib', label: '烤排骨', size: 23.5, radius: 10.8, icon: './sprites/rib.png' },
+  { id: 'mushroom', label: '烤香菇', size: 19.5, radius: 9.2, icon: './sprites/mushroom.png' },
+  { id: 'potato', label: '烤红薯', size: 22.0, radius: 10.0, icon: './sprites/potato.png' },
+  { id: 'meatball', label: '烤丸串', size: 22.0, radius: 9.4, icon: './sprites/meatball.png' },
+];
+
+export const ITEM_MAP = Object.fromEntries(ITEMS.map((t) => [t.id, t]));
 
 export const LEVELS = [
   {
     id: 1,
-    name: '新手开烤',
-    timeSeconds: 300,
-    groups: {
-      goose: 2,
-      chicken: 2,
-      corn: 3,
-      rib: 2,
-      lobster: 2,
-      sausage: 3,
-      skewer: 2,
-      garlic: 2,
-    },
-  },
-  {
-    id: 2,
-    name: '原味夜市',
-    timeSeconds: 600, // 10:00 matching reference video (9:45)
+    name: '热身开烤',
+    timeSeconds: 240, // 4:00
+    layers: 5,
+    // 22 groups * 3 = 66 items
     groups: {
       goose: 2,
       chicken: 3,
-      corn: 4,
-      rib: 4,
+      corn: 3,
       lobster: 3,
-      sausage: 4,
-      skewer: 4,
-      garlic: 3,
+      sausage: 3,
+      skewer: 3,
       mushroom: 3,
-      drumstick: 3,
-      fish: 2,
-      pepper: 3,
+      potato: 2,
     },
+    powerups: { remove: 1, magnet: 1, shuffle: 1 },
+  },
+  {
+    id: 2,
+    name: '烧烤地狱',
+    timeSeconds: 480, // 8:00
+    layers: 6,
+    // 55 groups * 3 = 165 items
+    groups: {
+      goose: 3,
+      chicken: 5,
+      corn: 5,
+      lobster: 5,
+      sausage: 5,
+      skewer: 6,
+      drumstick: 6,
+      rib: 5,
+      mushroom: 5,
+      potato: 5,
+      meatball: 5,
+    },
+    powerups: { remove: 1, magnet: 1, shuffle: 1 },
   },
   {
     id: 3,
-    name: '爆满狂欢',
-    timeSeconds: 600,
+    name: '终极鹅王',
+    timeSeconds: 600, // 10:00
+    layers: 8,
+    // 77 groups * 3 = 231 items
     groups: {
-      goose: 3,
-      chicken: 4,
-      corn: 5,
-      rib: 5,
-      lobster: 4,
-      sausage: 5,
-      skewer: 5,
-      garlic: 4,
-      mushroom: 4,
-      drumstick: 4,
-      fish: 3,
-      pepper: 4,
+      goose: 4,
+      chicken: 7,
+      corn: 7,
+      lobster: 7,
+      sausage: 7,
+      skewer: 8,
+      drumstick: 8,
+      rib: 7,
+      mushroom: 7,
+      potato: 7,
+      meatball: 8,
     },
+    powerups: { remove: 1, magnet: 1, shuffle: 1 },
   },
 ];
 
 const MAX_SLOTS = 7;
+const GROUPS_PER_REWARD = 10; // Earn +1 random power-up every 10 matched triples!
+
+// Curated slot positions per layer inside the grill grate (% of .grill-pile box)
+function generateLayerPositions(count, totalLayers, layerIdx) {
+  const positions = [];
+  // Alternate slightly denser grid with slight jitter so items overlap strategically (creating real occlusion puzzles!)
+  const cols = layerIdx % 2 === 0 ? 5 : 4;
+  const rows = layerIdx % 2 === 0 ? 4 : 3;
+  const padX = layerIdx % 2 === 0 ? 11 : 17;
+  const padY = layerIdx % 2 === 0 ? 16 : 23;
+  const stepX = cols > 1 ? (100 - padX * 2) / (cols - 1) : 0;
+  const stepY = rows > 1 ? (100 - padY * 2) / (rows - 1) : 0;
+
+  const grid = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      grid.push({
+        x: padX + c * stepX + (Math.random() - 0.5) * 9,
+        y: padY + r * stepY + (Math.random() - 0.5) * 11,
+      });
+    }
+  }
+  // Shuffle grid spots
+  for (let i = grid.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [grid[i], grid[j]] = [grid[j], grid[i]];
+  }
+
+  for (let i = 0; i < count; i++) {
+    if (i < grid.length) {
+      positions.push(grid[i]);
+    } else {
+      // Extra overflow scattered cleanly inside grate bounds
+      const x = 12 + Math.random() * 76;
+      const y = 16 + Math.random() * 68;
+      positions.push({ x, y });
+    }
+  }
+  return positions;
+}
 
 export class GrabGooseGame {
-  constructor(canvas, callbacks) {
-    this.canvas = canvas;
+  constructor(pileEl, stagingEl, stageEl, callbacks) {
+    this.pileEl = pileEl;
+    this.stagingEl = stagingEl;
+    this.stageEl = stageEl;
     this.cb = callbacks;
 
-    this.state = 'menu'; // menu | playing | paused | win | lose
-    this.levelIndex = 1; // Default to level 2 ("原味夜市") or switchable from menu
+    this.state = 'menu';
+    this.levelIndex = 1;
     this.score = 0;
     this.combo = 0;
     this.lastMatchTime = 0;
-    this.timeLeft = 600;
+    this.timeLeft = 480;
     this.totalItems = 0;
     this.clearedItems = 0;
+    this.triplesCleared = 0;
+    this.rescueUsed = false;
 
-    this.powerups = {
-      remove: 2,
-      magnet: 2,
-      shuffle: 2,
-    };
-
-    this.items = []; // Active 3D items in grill or staging area
-    this.slots = []; // Items currently in bottom tray: [{ uid, typeId, matching }]
-    this.stagingSlots = []; // Up to 3~6 temporarily removed items resting above the grill
+    this.powerups = { remove: 1, magnet: 1, shuffle: 1 };
+    this.items = []; // { uid, typeId, x, y, rot, layer, scale, el, removed, inStaging, blocked, blockers }
+    this.slots = []; // { uid, typeId, entering, matching }
+    this.stagingItems = [];
     this.nextUid = 1;
-
-    this.hoveredItem = null;
-    this.highlightedItem = null;
-    this.highlightTimer = 0;
-    this.fanAnim = 0;
-    this.emberBoost = 0;
-    this.shakeTime = 0;
-    this.shakeIntensity = 0;
-    this.pointerDownPos = { x: 0, y: 0 };
-    this.pointerIsDown = false;
-    this.lastSecondTick = 0;
     this.isResolvingLose = false;
-    this.hintTimer = 0;
-    this.hintTypeId = null;
+    this.timerInterval = null;
 
-    this.initThree();
-    this.initPhysics();
-    this.bindPointerEvents();
-    this.resize();
     this.loadLevel(this.levelIndex, { stayMenu: true });
-
-    this.clock = new THREE.Clock();
-    this.accumulator = 0;
-    this.rafId = null;
-    this.loop = this.loop.bind(this);
-    this.rafId = requestAnimationFrame(this.loop);
+    this.startTimerLoop();
   }
 
-  initThree() {
-    this.renderer = new THREE.WebGLRenderer({
-      canvas: this.canvas,
-      antialias: true,
-      alpha: false,
-      powerPreference: 'high-performance',
-    });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-    this.scene = new THREE.Scene();
-    this.textures = createAllTextures();
-    this.materials = createMaterials(this.textures);
-    this.icons = generateItemIcons(this.materials);
-
-    // Subtle steep top-down perspective matching the video's exact camera angle
-    this.camera = new THREE.PerspectiveCamera(34, 9 / 16, 0.5, 45);
-    this.baseCameraPos = new THREE.Vector3(0, 14.2, 4.9);
-    this.baseCameraTarget = new THREE.Vector3(0, -0.1, -0.25);
-    this.camera.position.copy(this.baseCameraPos);
-    this.camera.lookAt(this.baseCameraTarget);
-
-    this.animRefs = buildBbqScene(this.scene, this.textures);
-    this.raycaster = new THREE.Raycaster();
-    this.ndc = new THREE.Vector2();
-
-    // Shared warm golden highlight halo ring for hovered/selected item (inspired by video 00:26!)
-    this.haloMat = new THREE.MeshBasicMaterial({
-      color: 0xffe44d,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.BackSide,
-      depthWrite: false,
-    });
-  }
-
-  initPhysics() {
-    this.world = new CANNON.World({
-      gravity: new CANNON.Vec3(0, -24, 0),
-    });
-    this.world.allowSleep = true;
-    this.world.broadphase = new CANNON.SAPBroadphase(this.world);
-    this.world.solver.iterations = 8;
-
-    const defaultMat = new CANNON.Material('default');
-    const contactMat = new CANNON.ContactMaterial(defaultMat, defaultMat, {
-      friction: 0.52,
-      restitution: 0.14,
-      contactEquationStiffness: 1e7,
-      contactEquationRelaxation: 4,
-    });
-    this.world.addContactMaterial(contactMat);
-    this.world.defaultContactMaterial = contactMat;
-    this.physMaterial = defaultMat;
-
-    // Static grill floor at y = 0
-    const floorBody = new CANNON.Body({ mass: 0, material: defaultMat });
-    floorBody.addShape(new CANNON.Plane());
-    floorBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
-    floorBody.position.set(0, GRILL_BOUNDS.floorY, 0);
-    this.world.addBody(floorBody);
-
-    // Four invisible bounding walls tightly matching the inner grill wire frame
-    const halfW = GRILL_BOUNDS.width * 0.5 - 0.32;
-    const halfD = GRILL_BOUNDS.depth * 0.5 - 0.34;
-    const cz = GRILL_BOUNDS.centerZ;
-    const wallThickness = 0.5;
-    const wallH = 6.0;
-
-    const addWall = (x, z, sx, sz) => {
-      const b = new CANNON.Body({ mass: 0, material: defaultMat });
-      b.addShape(new CANNON.Box(new CANNON.Vec3(sx, wallH, sz)));
-      b.position.set(x, wallH - 0.2, z);
-      this.world.addBody(b);
-    };
-
-    addWall(-halfW - wallThickness, cz, wallThickness, halfD + 1);
-    addWall(halfW + wallThickness, cz, wallThickness, halfD + 1);
-    addWall(0, cz - halfD - wallThickness, halfW + 1, wallThickness);
-    addWall(0, cz + halfD + wallThickness, halfW + 1, wallThickness);
-  }
-
-  resize() {
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    const w = Math.max(1, rect.width);
-    const h = Math.max(1, rect.height);
-    this.renderer.setSize(w, h, false);
-    const aspect = w / h;
-    this.camera.aspect = aspect;
-
-    // Adjust camera distance fluidly for narrow phones, tall phones, iPads & landscape desktop
-    if (aspect < 0.6) {
-      // Tall modern iPhone / Android portrait: show both grill handles & full table above
-      this.baseCameraPos.set(0, 19.8, 5.2);
-      this.baseCameraTarget.set(0, -0.1, 0.15);
-      this.camera.fov = 34;
-    } else if (aspect < 0.85) {
-      // Standard phone / iPad portrait
-      this.baseCameraPos.set(0, 15.2, 4.8);
-      this.baseCameraTarget.set(0, -0.1, 0.05);
-      this.camera.fov = 34;
-    } else {
-      // iPad landscape / desktop widescreen: keep full vertical scene visible with generous room
-      this.baseCameraPos.set(0, 14.4, 4.8);
-      this.baseCameraTarget.set(0, -0.1, 0.05);
-      this.camera.fov = 36;
-    }
-    this.camera.position.copy(this.baseCameraPos);
-    this.camera.lookAt(this.baseCameraTarget);
-    this.camera.updateProjectionMatrix();
-  }
-
-  bindPointerEvents() {
-    const getPos = (e) => {
-      const rect = this.canvas.getBoundingClientRect();
-      return {
-        x: e.clientX,
-        y: e.clientY,
-        nx: ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        ny: -((e.clientY - rect.top) / rect.height) * 2 + 1,
-      };
-    };
-
-    const pickAt = (nx, ny) => {
-      this.ndc.set(nx, ny);
-      this.raycaster.setFromCamera(this.ndc, this.camera);
-
-      // Check active food items first (both grill and staging)
-      const pickMeshes = [];
-      for (const item of this.items) {
-        if (!item.removed) {
-          item.mesh.traverse((child) => {
-            if (child.isMesh && !child.userData.isHalo) {
-              child.userData.ownerItem = item;
-              pickMeshes.push(child);
-            }
-          });
-        }
-      }
-      const hits = this.raycaster.intersectObjects(pickMeshes, false);
-      if (hits.length > 0) {
-        return { kind: 'item', item: hits[0].object.userData.ownerItem, point: hits[0].point };
-      }
-
-      // Check interactive palm-leaf fan easter egg!
-      if (this.animRefs.fanHitMesh) {
-        const fanHits = this.raycaster.intersectObject(this.animRefs.fanHitMesh, true);
-        if (fanHits.length > 0) {
-          return { kind: 'fan' };
-        }
-      }
-      return null;
-    };
-
-    this.onPointerMove = (e) => {
+  startTimerLoop() {
+    if (this.timerInterval) clearInterval(this.timerInterval);
+    this.timerInterval = setInterval(() => {
       if (this.state !== 'playing') return;
-      const p = getPos(e);
-      const hit = pickAt(p.nx, p.ny);
-      const next = hit && hit.kind === 'item' ? hit.item : null;
-      if (this.hoveredItem !== next) {
-        this.hoveredItem = next;
-        this.canvas.style.cursor = next || (hit && hit.kind === 'fan') ? 'pointer' : 'default';
+      this.timeLeft = Math.max(0, this.timeLeft - 1);
+      this.emitHud();
+      if (this.timeLeft <= 0) {
+        this.state = 'lose';
+        sound.playLose();
+        this.cb.onLose({
+          score: this.score,
+          remaining: this.items.filter((i) => !i.removed).length + this.slots.length,
+          timeout: true,
+          canRescue: false,
+        });
       }
-    };
-
-    this.onPointerDown = (e) => {
-      if (this.state !== 'playing') return;
-      sound.ensureContext();
-      const p = getPos(e);
-      this.pointerDownPos = { x: p.x, y: p.y };
-      this.pointerIsDown = true;
-
-      const hit = pickAt(p.nx, p.ny);
-      if (hit && hit.kind === 'item') {
-        this.hoveredItem = hit.item;
-        this.setHighlighted(hit.item);
-      } else if (hit && hit.kind === 'fan') {
-        this.triggerFanWave();
-      }
-    };
-
-    this.onPointerUp = (e) => {
-      if (this.state !== 'playing' || !this.pointerIsDown) return;
-      this.pointerIsDown = false;
-      const p = getPos(e);
-      const dist = Math.hypot(p.x - this.pointerDownPos.x, p.y - this.pointerDownPos.y);
-      if (dist > 36) return; // Ignore accidental scroll/swipe drags
-
-      const hit = pickAt(p.nx, p.ny);
-      if (hit && hit.kind === 'item') {
-        this.collectItem(hit.item);
-      } else if (this.highlightedItem && !this.highlightedItem.removed) {
-        // Forgiving touch tap if finger slipped slightly off item while holding
-        this.collectItem(this.highlightedItem);
-      }
-      this.setHighlighted(null);
-    };
-
-    this.canvas.addEventListener('pointermove', this.onPointerMove);
-    this.canvas.addEventListener('pointerdown', this.onPointerDown);
-    window.addEventListener('pointerup', this.onPointerUp);
-    window.addEventListener('resize', () => this.resize());
-  }
-
-  setHighlighted(item) {
-    if (this.highlightedItem && this.highlightedItem !== item) {
-      this.clearHalo(this.highlightedItem);
-    }
-    this.highlightedItem = item;
-    if (item && !item.removed) {
-      this.attachHalo(item);
-      this.highlightTimer = 0.25;
-    }
-  }
-
-  attachHalo(item) {
-    if (item.haloGroup) {
-      item.haloGroup.visible = true;
-      return;
-    }
-    const haloGroup = new THREE.Group();
-    haloGroup.userData.isHalo = true;
-    item.mesh.traverse((child) => {
-      if (child.isMesh && !child.userData.isHalo && child.geometry) {
-        const clone = new THREE.Mesh(child.geometry, this.haloMat);
-        clone.position.copy(child.position);
-        clone.rotation.copy(child.rotation);
-        clone.scale.copy(child.scale).multiplyScalar(1.13);
-        clone.userData.isHalo = true;
-        haloGroup.add(clone);
-      }
-    });
-    item.haloGroup = haloGroup;
-    item.mesh.add(haloGroup);
-  }
-
-  clearHalo(item) {
-    if (item && item.haloGroup) {
-      item.haloGroup.visible = false;
-    }
-  }
-
-  triggerFanWave() {
-    this.fanAnim = 1.0;
-    this.emberBoost = 1.0;
-    sound.playFanWhoosh();
-  }
-
-  clearAllItems() {
-    for (const item of this.items) {
-      this.scene.remove(item.mesh);
-      if (item.body) {
-        this.world.removeBody(item.body);
-      }
-    }
-    this.items = [];
-    this.slots = [];
-    this.stagingSlots = [];
-    this.hoveredItem = null;
-    this.highlightedItem = null;
-    this.isResolvingLose = false;
+    }, 1000);
   }
 
   loadLevel(index, { stayMenu = false } = {}) {
-    this.clearAllItems();
     this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
     const cfg = LEVELS[this.levelIndex];
 
+    this.pileEl.innerHTML = '';
+    this.stagingEl.innerHTML = '';
+    this.stagingEl.classList.remove('has-items');
+    this.items = [];
+    this.slots = [];
+    this.stagingItems = [];
     this.score = 0;
     this.combo = 0;
+    this.triplesCleared = 0;
+    this.rescueUsed = false;
+    this.isResolvingLose = false;
     this.timeLeft = cfg.timeSeconds;
-    this.powerups = { remove: 2, magnet: 2, shuffle: 2 };
-    this.hintTimer = 0;
-    this.hintTypeId = null;
+    this.powerups = { ...cfg.powerups };
 
-    // Build exact pool (every type is a multiple of 3!)
+    // Build exact pool (multiple of 3 per type)
     const pool = [];
     for (const [typeId, groupCount] of Object.entries(cfg.groups)) {
       for (let i = 0; i < groupCount * 3; i++) {
         pool.push(typeId);
       }
     }
-
     // Fisher-Yates shuffle
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
 
-    this.totalItems = pool.length;
-    this.clearedItems = 0;
-
-    // Spawn in neat layered height bands so grill piles up naturally like the video
-    const innerW = GRILL_BOUNDS.width - 1.15;
-    const innerD = GRILL_BOUNDS.depth - 1.15;
-    pool.forEach((typeId, idx) => {
-      const layer = Math.floor(idx / 11);
-      const col = idx % 11;
-      const spreadX = (Math.random() - 0.5) * innerW * 0.96;
-      const spreadZ = GRILL_BOUNDS.centerZ + (Math.random() - 0.5) * innerD * 0.96;
-      const jitterY = 0.5 + layer * 0.68 + (col % 3) * 0.14 + Math.random() * 0.25;
-      this.spawnItem(typeId, spreadX, jitterY, spreadZ);
+    // Keep most geese buried in deeper/middle layers so catching them feels genuinely rewarding!
+    const geese = pool.filter((t) => t === 'goose');
+    const others = pool.filter((t) => t !== 'goose');
+    // Put 1 goose near top-middle layer, rest deeper inside!
+    const ordered = [];
+    const total = pool.length;
+    const perLayer = Math.ceil(total / cfg.layers);
+    ordered.push(...others);
+    // Insert geese across bottom-to-top, with one tempting goose visible in top 2 layers
+    geese.forEach((g, idx) => {
+      if (idx === geese.length - 1) {
+        ordered.splice(Math.floor(ordered.length * 0.88), 0, g);
+      } else {
+        const pos = Math.floor(ordered.length * (0.12 + idx * 0.22));
+        ordered.splice(pos, 0, g);
+      }
     });
 
-    // Pre-step physics so the pile is already settled and rich right at frame 1!
-    for (let s = 0; s < 110; s++) {
-      this.world.step(1 / 60);
-    }
-    for (const item of this.items) {
-      item.mesh.position.copy(item.body.position);
-      item.mesh.quaternion.copy(item.body.quaternion);
-      // Put initial goose items slightly higher & easier to spot after first few grabs!
-      item.body.sleepSpeedLimit = 0.18;
-      item.body.sleepTimeLimit = 0.45;
+    this.totalItems = ordered.length;
+    this.clearedItems = 0;
+
+    // Distribute items across layered depth tiers
+    for (let l = 0; l < cfg.layers; l++) {
+      const slice = ordered.slice(l * perLayer, (l + 1) * perLayer);
+      if (slice.length === 0) continue;
+      const positions = generateLayerPositions(slice.length, cfg.layers, l);
+      slice.forEach((typeId, idx) => {
+        const pos = positions[idx];
+        // Slight vertical lift for higher layers creates natural 2.5D BBQ mound illusion!
+        const liftY = Math.max(12, Math.min(88, pos.y - l * 0.45));
+        this.createFoodItem(typeId, pos.x, liftY, l);
+      });
     }
 
-    // Ensure at least one goose sits visibly near the top so players get the "抓大鹅" thrill early
-    const geese = this.items.filter((it) => it.typeId === 'goose');
-    if (geese.length >= 2) {
-      geese[0].body.position.set(0.95, 1.85, GRILL_BOUNDS.centerZ + 0.15);
-      geese[0].body.velocity.set(0, 0, 0);
-      geese[0].body.wakeUp();
-      geese[1].body.position.set(-1.1, 1.7, GRILL_BOUNDS.centerZ + 0.55);
-      geese[1].body.velocity.set(0, 0, 0);
-      geese[1].body.wakeUp();
-    }
-
+    this.recomputeOcclusion();
     this.state = stayMenu ? 'menu' : 'playing';
     this.emitHud();
     this.cb.onSlotsChange(this.slots, null);
   }
 
-  spawnItem(typeId, x, y, z) {
+  createFoodItem(typeId, xPct, yPct, layer) {
     const def = ITEM_MAP[typeId];
-    const mesh = buildItemMesh(typeId, this.materials);
-    mesh.scale.setScalar(def.scale);
-    this.scene.add(mesh);
+    const rot = Math.round((Math.random() - 0.5) * 48);
+    // Slight organic scale jitter makes the grill pile look natural and appetizing
+    const scale = 0.94 + Math.random() * 0.14;
 
-    const hx = def.halfExtents[0];
-    const hy = def.halfExtents[1];
-    const hz = def.halfExtents[2];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'food-tile free';
+    btn.dataset.type = typeId;
+    btn.setAttribute('aria-label', def.label);
+    btn.style.width = `${def.size}%`;
+    btn.style.height = `${def.size * 1.15}%`;
+    btn.style.left = `${xPct}%`;
+    btn.style.top = `${yPct}%`;
+    btn.style.zIndex = String(10 + layer * 100 + (this.nextUid % 95));
+    btn.style.setProperty('--rot', `${rot}deg`);
+    btn.style.setProperty('--scale', String(scale));
 
-    const body = new CANNON.Body({
-      mass: def.weight,
-      material: this.physMaterial,
-      linearDamping: 0.25,
-      angularDamping: 0.35,
-    });
-    body.addShape(new CANNON.Box(new CANNON.Vec3(hx * 0.78, hy * 0.78, hz * 0.78)));
-    body.position.set(x, y, z);
-    body.quaternion.setFromEuler(
-      (Math.random() - 0.5) * 0.55,
-      Math.random() * Math.PI * 2,
-      (Math.random() - 0.5) * 0.45
-    );
-    this.world.addBody(body);
+    const img = document.createElement('img');
+    img.src = def.icon;
+    img.alt = def.label;
+    img.draggable = false;
+    btn.appendChild(img);
 
     const item = {
       uid: this.nextUid++,
       typeId,
-      mesh,
-      body,
+      x: xPct,
+      y: yPct,
+      rot,
+      layer,
+      scale,
+      el: btn,
       removed: false,
       inStaging: false,
-      stagingIndex: -1,
-      haloGroup: null,
-      scaleBase: def.scale,
-      scalePulse: 1,
+      blocked: false,
+      blockers: [],
     };
+
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      sound.ensureContext();
+      this.handleItemTap(item);
+    });
+
+    this.pileEl.appendChild(btn);
     this.items.push(item);
     return item;
+  }
+
+  // Real Grab-the-Goose occlusion logic: higher layer overlapping items lock lower items!
+  recomputeOcclusion() {
+    const active = this.items.filter((i) => !i.removed && !i.inStaging);
+    for (const item of active) {
+      const defA = ITEM_MAP[item.typeId];
+      const blockers = [];
+      for (const other of active) {
+        if (other === item || other.layer <= item.layer) continue;
+        const defB = ITEM_MAP[other.typeId];
+        // Distance in normalized coordinates (account slightly for 78:27.2 aspect box ~ 1.62)
+        const dx = (item.x - other.x) * 1.15;
+        const dy = (item.y - other.y) * 0.72;
+        const dist = Math.hypot(dx, dy);
+        // Overlapping threshold: requires uncovering the item clearly before grabbing
+        if (dist < (defA.radius + defB.radius) * 0.56) {
+          blockers.push(other);
+        }
+      }
+      item.blockers = blockers;
+      item.blocked = blockers.length > 0;
+      item.el.classList.toggle('blocked', item.blocked);
+      item.el.classList.toggle('free', !item.blocked);
+    }
+  }
+
+  handleItemTap(item) {
+    if (this.state !== 'playing' || item.removed || this.isResolvingLose) return;
+
+    if (!item.inStaging && item.blocked) {
+      sound.playBlocked();
+      item.el.classList.remove('shake-no');
+      void item.el.offsetWidth;
+      item.el.classList.add('shake-no');
+      // Flash the items blocking it so the rule feels fair and crystal clear
+      item.blockers.slice(0, 2).forEach((b) => {
+        b.el.classList.remove('hint-glow');
+        void b.el.offsetWidth;
+        b.el.classList.add('hint-glow');
+      });
+      return;
+    }
+
+    this.collectItem(item);
+  }
+
+  collectItem(item, { fromMagnet = false } = {}) {
+    if (this.state !== 'playing' || item.removed || this.isResolvingLose) return false;
+    if (this.slots.length >= MAX_SLOTS) return false;
+
+    const rect = item.el.getBoundingClientRect();
+    const fromX = rect.left + rect.width * 0.5;
+    const fromY = rect.top + rect.height * 0.5;
+
+    item.removed = true;
+    item.el.remove();
+
+    if (item.inStaging) {
+      this.stagingItems = this.stagingItems.filter((s) => s.uid !== item.uid);
+      this.syncStagingVisual();
+    } else {
+      this.recomputeOcclusion();
+    }
+
+    // Group matching types together in the 7-slot tray
+    let insertIdx = this.slots.length;
+    for (let i = this.slots.length - 1; i >= 0; i--) {
+      if (this.slots[i].typeId === item.typeId) {
+        insertIdx = i + 1;
+        break;
+      }
+    }
+
+    const entry = {
+      uid: item.uid,
+      typeId: item.typeId,
+      entering: true,
+      matching: false,
+    };
+    this.slots.splice(insertIdx, 0, entry);
+
+    if (!fromMagnet) {
+      sound.playPick(this.combo);
+    }
+
+    this.cb.onItemFly({
+      typeId: item.typeId,
+      icon: ITEM_MAP[item.typeId].icon,
+      fromX,
+      fromY,
+      slotIndex: insertIdx,
+      onComplete: () => {
+        entry.entering = false;
+        sound.playLand();
+        this.checkMatches(item.typeId);
+      },
+    });
+
+    this.cb.onSlotsChange(this.slots, insertIdx);
+    this.emitHud();
+    return true;
+  }
+
+  checkMatches(typeId) {
+    const group = this.slots.filter((s) => s.typeId === typeId && !s.matching);
+    if (group.length >= 3 && group.every((m) => !m.entering)) {
+      const triple = group.slice(0, 3);
+      const indices = triple.map((t) => this.slots.indexOf(t)).sort((a, b) => a - b);
+      triple.forEach((t) => (t.matching = true));
+
+      const now = performance.now();
+      this.combo = now - this.lastMatchTime < 4500 ? this.combo + 1 : 1;
+      this.lastMatchTime = now;
+
+      const isGoose = typeId === 'goose';
+      const points = (isGoose ? 300 : 100) + Math.min(this.combo - 1, 8) * 35;
+      this.score += points;
+      this.clearedItems += 3;
+      this.triplesCleared++;
+
+      // Reward +1 random power-up every 10 matched triples (skill-based!)
+      if (this.triplesCleared % GROUPS_PER_REWARD === 0) {
+        const keys = ['remove', 'magnet', 'shuffle'];
+        const names = { remove: '移出', magnet: '凑齐', shuffle: '打乱' };
+        const gift = keys[Math.floor(Math.random() * keys.length)];
+        this.powerups[gift]++;
+        sound.playReward();
+        this.cb.onToast(`连消奖励！获得「${names[gift]}」+1`);
+      }
+
+      sound.playMatch(this.combo, isGoose);
+      this.triggerShake();
+      this.cb.onMatchBurst({ indices, typeId, points, combo: this.combo, isGoose });
+      this.cb.onSlotsChange(this.slots, null);
+
+      setTimeout(() => {
+        this.slots = this.slots.filter((s) => !triple.includes(s));
+        this.cb.onSlotsChange(this.slots, null);
+        this.emitHud();
+        this.checkWinOrLose();
+      }, 240);
+    } else {
+      this.checkWinOrLose();
+    }
+  }
+
+  checkWinOrLose() {
+    if (this.state !== 'playing') return;
+    const remaining = this.items.filter((i) => !i.removed).length;
+    if (remaining === 0 && this.slots.length === 0) {
+      this.state = 'win';
+      const timeBonus = Math.floor(this.timeLeft * 3);
+      this.score += timeBonus;
+      sound.playWin();
+      this.cb.onWin({
+        score: this.score,
+        timeBonus,
+        hasNext: this.levelIndex < LEVELS.length - 1,
+      });
+      return;
+    }
+
+    const busy = this.slots.some((s) => s.entering || s.matching);
+    if (this.slots.length >= MAX_SLOTS && !busy && !this.isResolvingLose) {
+      this.isResolvingLose = true;
+      setTimeout(() => {
+        if (this.state === 'playing' && this.slots.length >= MAX_SLOTS && !this.slots.some((s) => s.matching)) {
+          this.state = 'lose';
+          sound.playLose();
+          this.cb.onLose({
+            score: this.score,
+            remaining: this.items.filter((i) => !i.removed).length + this.slots.length,
+            timeout: false,
+            canRescue: !this.rescueUsed,
+          });
+        }
+        this.isResolvingLose = false;
+      }, 400);
+    }
+  }
+
+  // Power-up 1: 移出 (Strictly limited!)
+  useRemoveOut({ rescue = false } = {}) {
+    if (this.state !== 'playing' && !(rescue && this.state === 'lose')) return false;
+    if (this.slots.length === 0) {
+      this.cb.onToast('槽位里还没有烤物哦～');
+      return false;
+    }
+    if (rescue) {
+      if (this.rescueUsed) return false;
+      this.rescueUsed = true;
+      this.state = 'playing';
+      this.isResolvingLose = false;
+      this.cb.onStateChange('playing');
+    } else {
+      if (this.powerups.remove <= 0) {
+        this.cb.onToast('「移出」已用完，再消几组即可赢得奖励！');
+        sound.playBlocked();
+        return false;
+      }
+      this.powerups.remove--;
+    }
+
+    sound.playRemoveOut();
+    const moved = this.slots.splice(0, Math.min(3, this.slots.length));
+    moved.forEach((slotItem) => {
+      const def = ITEM_MAP[slotItem.typeId];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'staging-item';
+      btn.setAttribute('aria-label', `暂存的${def.label}`);
+      const img = document.createElement('img');
+      img.src = def.icon;
+      img.alt = def.label;
+      btn.appendChild(img);
+
+      const staged = {
+        uid: this.nextUid++,
+        typeId: slotItem.typeId,
+        el: btn,
+        removed: false,
+        inStaging: true,
+        blocked: false,
+        blockers: [],
+      };
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sound.ensureContext();
+        this.handleItemTap(staged);
+      });
+      this.stagingEl.appendChild(btn);
+      this.stagingItems.push(staged);
+      this.items.push(staged);
+    });
+
+    this.syncStagingVisual();
+    this.cb.onSlotsChange(this.slots, null);
+    this.emitHud();
+    return true;
+  }
+
+  syncStagingVisual() {
+    this.stagingEl.classList.toggle('has-items', this.stagingItems.length > 0);
+  }
+
+  // Power-up 2: 凑齐 (Strictly limited!)
+  useMagnet() {
+    if (this.state !== 'playing') return false;
+    if (this.powerups.magnet <= 0) {
+      this.cb.onToast('「凑齐」已用完，再消几组即可赢得奖励！');
+      sound.playBlocked();
+      return false;
+    }
+
+    const available = this.items.filter((i) => !i.removed);
+    if (available.length === 0) return false;
+
+    const counts = {};
+    this.slots.forEach((s) => {
+      if (!s.matching) counts[s.typeId] = (counts[s.typeId] || 0) + 1;
+    });
+
+    let targetType = null;
+    let needed = 0;
+    for (const [t, c] of Object.entries(counts)) {
+      if (c === 2 && available.some((i) => i.typeId === t)) {
+        targetType = t;
+        needed = 1;
+        break;
+      }
+    }
+    if (!targetType && this.slots.length <= MAX_SLOTS - 2) {
+      for (const [t, c] of Object.entries(counts)) {
+        if (c === 1 && available.filter((i) => i.typeId === t).length >= 2) {
+          targetType = t;
+          needed = 2;
+          break;
+        }
+      }
+    }
+    if (!targetType && this.slots.length <= MAX_SLOTS - 3) {
+      const boardCounts = {};
+      available.forEach((i) => (boardCounts[i.typeId] = (boardCounts[i.typeId] || 0) + 1));
+      const found = Object.entries(boardCounts).find(([, c]) => c >= 3);
+      if (found) {
+        targetType = found[0];
+        needed = 3;
+      }
+    }
+
+    if (!targetType) {
+      this.cb.onToast('槽位空间不足，先用「移出」腾出位置！');
+      return false;
+    }
+
+    this.powerups.magnet--;
+    sound.playMagnet();
+
+    // Prefer pulling deeper occluded ones so magnet feels super clutch!
+    const picks = available
+      .filter((i) => i.typeId === targetType)
+      .sort((a, b) => (a.inStaging ? -1 : 1) - (b.inStaging ? -1 : 1) || (a.layer || 0) - (b.layer || 0))
+      .slice(0, needed);
+
+    picks.forEach((it, idx) => {
+      setTimeout(() => this.collectItem(it, { fromMagnet: true }), idx * 90);
+    });
+
+    this.emitHud();
+    return true;
+  }
+
+  // Power-up 3: 打乱 (Tosses & reshuffles the entire grill pile with real animation!)
+  useShuffle() {
+    if (this.state !== 'playing') return false;
+    if (this.powerups.shuffle <= 0) {
+      this.cb.onToast('「打乱」已用完，再消几组即可赢得奖励！');
+      sound.playBlocked();
+      return false;
+    }
+
+    const active = this.items.filter((i) => !i.removed && !i.inStaging);
+    if (active.length === 0) return false;
+
+    this.powerups.shuffle--;
+    sound.playShuffle();
+    this.triggerShake();
+
+    // Shuffle types & assign fresh positions within existing layers
+    const types = active.map((i) => i.typeId);
+    for (let i = types.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [types[i], types[j]] = [types[j], types[i]];
+    }
+
+    active.forEach((item, idx) => {
+      const nextType = types[idx];
+      const def = ITEM_MAP[nextType];
+      item.typeId = nextType;
+      item.el.dataset.type = nextType;
+      item.el.setAttribute('aria-label', def.label);
+      item.el.style.width = `${def.size}%`;
+      item.el.style.height = `${def.size * 1.15}%`;
+      const img = item.el.querySelector('img');
+      if (img) {
+        img.src = def.icon;
+        img.alt = def.label;
+      }
+      item.rot = Math.round((Math.random() - 0.5) * 52);
+      item.el.style.setProperty('--rot', `${item.rot}deg`);
+      item.el.classList.remove('tossing');
+      void item.el.offsetWidth;
+      item.el.classList.add('tossing');
+    });
+
+    this.recomputeOcclusion();
+
+    // Briefly highlight one free item matching the tray to help strategy
+    if (this.slots.length > 0) {
+      const needType = this.slots[this.slots.length - 1].typeId;
+      const freeMatch = active.find((i) => !i.blocked && i.typeId === needType);
+      if (freeMatch) {
+        freeMatch.el.classList.add('hint-glow');
+      }
+    }
+
+    this.emitHud();
+    return true;
+  }
+
+  triggerShake() {
+    this.stageEl.classList.remove('shake');
+    void this.stageEl.offsetWidth;
+    this.stageEl.classList.add('shake');
   }
 
   startGame(levelIdx = this.levelIndex) {
@@ -518,494 +695,15 @@ export class GrabGooseGame {
     this.cb.onStateChange('playing');
   }
 
-  nextLevel() {
-    const next = (this.levelIndex + 1) % LEVELS.length;
-    this.startGame(next);
-  }
-
-  projectToScreen(worldPos) {
-    const v = worldPos.clone().project(this.camera);
-    const rect = this.canvas.getBoundingClientRect();
-    return {
-      x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
-      y: rect.top + (-v.y * 0.5 + 0.5) * rect.height,
-    };
-  }
-
-  collectItem(item, { fromMagnet = false } = {}) {
-    if (this.state !== 'playing' || item.removed || this.isResolvingLose) return false;
-    if (this.slots.length >= MAX_SLOTS) return false;
-
-    const screenPos = this.projectToScreen(item.mesh.position);
-    item.removed = true;
-    this.clearHalo(item);
-
-    // Free from staging area or physics world
-    if (item.inStaging) {
-      this.stagingSlots = this.stagingSlots.filter((s) => s.uid !== item.uid);
-      this.repositionStaging();
-    } else if (item.body) {
-      this.world.removeBody(item.body);
-      item.body = null;
-      // Wake neighbors so the pile shifts satisfyingly downward!
-      for (const other of this.items) {
-        if (!other.removed && other.body) {
-          other.body.wakeUp();
-        }
-      }
-    }
-    this.scene.remove(item.mesh);
-
-    // Insert grouped with identical items (exact match-3 tray behavior from the video!)
-    let insertIdx = this.slots.length;
-    for (let i = this.slots.length - 1; i >= 0; i--) {
-      if (this.slots[i].typeId === item.typeId) {
-        insertIdx = i + 1;
-        break;
-      }
-    }
-    const entry = {
-      uid: item.uid,
-      typeId: item.typeId,
-      matching: false,
-      entering: true,
-    };
-    this.slots.splice(insertIdx, 0, entry);
-
-    if (!fromMagnet) {
-      sound.playPick(this.combo);
-    }
-
-    // Trigger flying icon trail animation from grill position to the target slot
-    this.cb.onItemFly({
-      typeId: item.typeId,
-      icon: this.icons[item.typeId],
-      fromX: screenPos.x,
-      fromY: screenPos.y,
-      slotIndex: insertIdx,
-      onComplete: () => {
-        entry.entering = false;
-        sound.playLand();
-        this.checkMatches(item.typeId);
-      },
-    });
-
-    this.cb.onSlotsChange(this.slots, insertIdx);
-    this.emitHud();
-    return true;
-  }
-
-  checkMatches(latestTypeId) {
-    // Wait until no entries of this type are still flying
-    const matching = this.slots.filter((s) => s.typeId === latestTypeId && !s.matching);
-    if (matching.length >= 3 && matching.every((m) => !m.entering)) {
-      const triple = matching.slice(0, 3);
-      const tripleIndices = triple.map((t) => this.slots.indexOf(t)).sort((a, b) => a - b);
-      triple.forEach((t) => (t.matching = true));
-
-      const now = performance.now();
-      if (now - this.lastMatchTime < 4500) {
-        this.combo++;
-      } else {
-        this.combo = 1;
-      }
-      this.lastMatchTime = now;
-
-      const isGoose = latestTypeId === 'goose';
-      const points = (isGoose ? 300 : 100) + Math.min(this.combo - 1, 8) * 30;
-      this.score += points;
-      this.clearedItems += 3;
-
-      // Juice: sound, puff clouds, combo pop, screen shake!
-      sound.playMatch(this.combo, isGoose);
-      this.triggerShake(isGoose ? 0.24 : 0.12, isGoose ? 0.34 : 0.18);
-      this.cb.onMatchBurst({
-        indices: tripleIndices,
-        typeId: latestTypeId,
-        points,
-        combo: this.combo,
-        isGoose,
-      });
-
-      this.cb.onSlotsChange(this.slots, null);
-
-      setTimeout(() => {
-        this.slots = this.slots.filter((s) => !triple.includes(s));
-        this.cb.onSlotsChange(this.slots, null);
-        this.emitHud();
-        this.checkWinOrLose();
-      }, 240);
-    } else {
-      this.checkWinOrLose();
-    }
-  }
-
-  checkWinOrLose() {
-    if (this.state !== 'playing') return;
-
-    const remainingBoard = this.items.filter((it) => !it.removed).length;
-    if (remainingBoard === 0 && this.slots.length === 0) {
-      this.state = 'win';
-      const timeBonus = Math.floor(this.timeLeft * 2);
-      this.score += timeBonus;
-      sound.playWin();
-      this.cb.onWin({
-        score: this.score,
-        timeBonus,
-        timeLeft: this.timeLeft,
-        levelName: LEVELS[this.levelIndex].name,
-        hasNext: this.levelIndex < LEVELS.length - 1,
-      });
-      return;
-    }
-
-    // Lose check only when tray is completely full and nothing is flying/matching
-    const busy = this.slots.some((s) => s.entering || s.matching);
-    if (this.slots.length >= MAX_SLOTS && !busy && !this.isResolvingLose) {
-      this.isResolvingLose = true;
-      setTimeout(() => {
-        if (this.state === 'playing' && this.slots.length >= MAX_SLOTS && !this.slots.some((s) => s.matching)) {
-          this.state = 'lose';
-          sound.playLose();
-          this.cb.onLose({
-            score: this.score,
-            remaining: this.items.filter((it) => !it.removed).length + this.slots.length,
-            canRescue: true,
-          });
-        }
-        this.isResolvingLose = false;
-      }, 420);
-    }
-  }
-
-  // Power-up 1: 移出 (Move up to 3 items out of tray to staging shelf above grill)
-  useRemoveOut({ freeRescue = false } = {}) {
-    if (this.state !== 'playing' && !(freeRescue && this.state === 'lose')) return false;
-    if (this.slots.length === 0) {
-      this.cb.onToast('槽位是空的哦~');
-      return false;
-    }
-    if (!freeRescue && this.powerups.remove <= 0) {
-      // Friendly free refill for web players!
-      this.powerups.remove = 1;
-      this.cb.onToast('已为你补满 +1 移出道具！');
-      this.emitHud();
-      return false;
-    }
-
-    if (freeRescue) {
-      this.state = 'playing';
-      this.isResolvingLose = false;
-      this.cb.onStateChange('playing');
-    } else {
-      this.powerups.remove--;
-    }
-
-    sound.playRemoveOut();
-    const count = Math.min(3, this.slots.length);
-    const removed = this.slots.splice(0, count);
-
-    removed.forEach((slotItem) => {
-      const def = ITEM_MAP[slotItem.typeId];
-      const mesh = buildItemMesh(slotItem.typeId, this.materials);
-      mesh.scale.setScalar(def.scale * 0.88);
-      this.scene.add(mesh);
-
-      const newItem = {
-        uid: this.nextUid++,
-        typeId: slotItem.typeId,
-        mesh,
-        body: null,
-        removed: false,
-        inStaging: true,
-        haloGroup: null,
-        scaleBase: def.scale * 0.88,
-        scalePulse: 1.25,
-      };
-      this.items.push(newItem);
-      this.stagingSlots.push(newItem);
-    });
-
-    this.repositionStaging();
-    this.cb.onSlotsChange(this.slots, null);
-    this.emitHud();
-    return true;
-  }
-
-  repositionStaging() {
-    const n = this.stagingSlots.length;
-    const spacing = 1.05;
-    const startX = -((n - 1) * spacing) / 2;
-    this.stagingSlots.forEach((it, idx) => {
-      const row = Math.floor(idx / 6);
-      const col = idx % 6;
-      const x = Math.max(-2.6, Math.min(2.6, startX + col * spacing));
-      const z = -1.95 - row * 0.85;
-      it.mesh.position.set(x, 0.72, z);
-      it.mesh.rotation.set(0.32, 0.2, 0);
-    });
-  }
-
-  // Power-up 2: 凑齐 (Magnet pulls matching items from grill directly to complete a triple!)
-  useMagnet() {
-    if (this.state !== 'playing') return false;
-    if (this.powerups.magnet <= 0) {
-      this.powerups.magnet = 1;
-      this.cb.onToast('已为你补满 +1 凑齐道具！');
-      this.emitHud();
-      return false;
-    }
-
-    const available = this.items.filter((it) => !it.removed);
-    if (available.length === 0) return false;
-
-    // Pick best typeId: prefer one with 2 in slots, then 1 in slots, then most abundant on board
-    const slotCounts = {};
-    this.slots.forEach((s) => {
-      if (!s.matching) slotCounts[s.typeId] = (slotCounts[s.typeId] || 0) + 1;
-    });
-
-    let targetType = null;
-    let needed = 0;
-
-    // Priority 1: count == 2
-    for (const [t, c] of Object.entries(slotCounts)) {
-      if (c === 2 && available.some((it) => it.typeId === t)) {
-        targetType = t;
-        needed = 1;
-        break;
-      }
-    }
-    // Priority 2: count == 1 (only if enough room in slots)
-    if (!targetType && this.slots.length <= MAX_SLOTS - 2) {
-      for (const [t, c] of Object.entries(slotCounts)) {
-        if (c === 1 && available.filter((it) => it.typeId === t).length >= 2) {
-          targetType = t;
-          needed = 2;
-          break;
-        }
-      }
-    }
-    // Priority 3: empty/loose triple directly from board
-    if (!targetType && this.slots.length <= MAX_SLOTS - 3) {
-      const boardCounts = {};
-      available.forEach((it) => {
-        boardCounts[it.typeId] = (boardCounts[it.typeId] || 0) + 1;
-      });
-      const candidate = Object.entries(boardCounts).find(([, c]) => c >= 3);
-      if (candidate) {
-        targetType = candidate[0];
-        needed = 3;
-      }
-    }
-
-    if (!targetType) {
-      this.cb.onToast('先点「移出」腾出空间再凑齐！');
-      return false;
-    }
-
-    this.powerups.magnet--;
-    sound.playMagnet();
-
-    const targets = available.filter((it) => it.typeId === targetType).slice(0, needed);
-    targets.forEach((it, idx) => {
-      setTimeout(() => {
-        this.collectItem(it, { fromMagnet: true });
-      }, idx * 80);
-    });
-
-    this.emitHud();
-    return true;
-  }
-
-  // Power-up 3: 打乱 (Shake / toss the grill so buried items bounce to the top!)
-  useShuffle() {
-    if (this.state !== 'playing') return false;
-    if (this.powerups.shuffle <= 0) {
-      this.powerups.shuffle = 1;
-      this.cb.onToast('已为你补满 +1 打乱道具！');
-      this.emitHud();
-      return false;
-    }
-
-    this.powerups.shuffle--;
-    sound.playShuffle();
-    this.triggerShake(0.28, 0.36);
-
-    for (const item of this.items) {
-      if (!item.removed && item.body) {
-        item.body.wakeUp();
-        const vx = (Math.random() - 0.5) * 9.5;
-        const vy = 6.2 + Math.random() * 5.2;
-        const vz = (Math.random() - 0.5) * 9.5;
-        item.body.velocity.set(vx, vy, vz);
-        item.body.angularVelocity.set(
-          (Math.random() - 0.5) * 10,
-          (Math.random() - 0.5) * 10,
-          (Math.random() - 0.5) * 10
-        );
-      }
-    }
-
-    // Also briefly highlight a matching pair suggestion on the grill!
-    this.hintTypeId = this.slots.length > 0 ? this.slots[this.slots.length - 1].typeId : 'goose';
-    this.hintTimer = 2.4;
-
-    this.emitHud();
-    return true;
-  }
-
-  triggerShake(intensity, duration) {
-    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
-    this.shakeTime = Math.max(this.shakeTime, duration);
-  }
-
   emitHud() {
+    const nextRewardIn = GROUPS_PER_REWARD - (this.triplesCleared % GROUPS_PER_REWARD);
     this.cb.onHudUpdate({
       score: this.score,
       timeLeft: this.timeLeft,
       cleared: this.clearedItems,
       total: this.totalItems,
       powerups: { ...this.powerups },
-      levelId: LEVELS[this.levelIndex].id,
-      levelName: LEVELS[this.levelIndex].name,
-      combo: this.combo,
+      nextRewardIn,
     });
-  }
-
-  loop() {
-    this.rafId = requestAnimationFrame(this.loop);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
-    const elapsed = this.clock.elapsedTime;
-
-    // 1. Physics step
-    if (this.state === 'playing' || this.state === 'menu') {
-      this.accumulator += dt;
-      const fixed = 1 / 60;
-      let steps = 0;
-      while (this.accumulator >= fixed && steps < 3) {
-        this.world.step(fixed);
-        this.accumulator -= fixed;
-        steps++;
-      }
-    }
-
-    // 2. Sync 3D meshes to physics bodies + hover / goose glint / hint glow
-    for (const item of this.items) {
-      if (item.removed) continue;
-      if (item.body) {
-        item.mesh.position.copy(item.body.position);
-        item.mesh.quaternion.copy(item.body.quaternion);
-
-        // Safety clamp so nothing ever spills outside the visible grill frame
-        const halfW = GRILL_BOUNDS.width * 0.5 - 0.36;
-        const halfD = GRILL_BOUNDS.depth * 0.5 - 0.38;
-        if (Math.abs(item.body.position.x) > halfW) {
-          item.body.position.x = Math.sign(item.body.position.x) * halfW;
-          item.body.velocity.x *= -0.25;
-        }
-        if (Math.abs(item.body.position.z - GRILL_BOUNDS.centerZ) > halfD) {
-          item.body.position.z = GRILL_BOUNDS.centerZ + Math.sign(item.body.position.z - GRILL_BOUNDS.centerZ) * halfD;
-          item.body.velocity.z *= -0.25;
-        }
-        if (item.body.position.y < -0.5) {
-          item.body.position.y = 0.8;
-          item.body.velocity.y = 0;
-        }
-      }
-
-      // Smooth scale pulse for hovered/selected/staged item
-      const isActive = item === this.hoveredItem || item === this.highlightedItem;
-      const targetScale = item.scaleBase * (isActive ? 1.12 : 1.0);
-      item.scalePulse += (targetScale - item.scalePulse) * Math.min(1, dt * 16);
-      item.mesh.scale.setScalar(item.scalePulse);
-
-      if (item.inStaging) {
-        item.mesh.position.y = 0.72 + Math.sin(elapsed * 3.5 + item.uid) * 0.04;
-      }
-
-      // Hint glow after shuffle (mimics golden outline in reference video 00:26!)
-      if (this.hintTimer > 0 && item.typeId === this.hintTypeId && !isActive) {
-        this.attachHalo(item);
-        item.haloGroup.visible = Math.sin(elapsed * 14) > -0.2;
-      } else if (item !== this.highlightedItem && item.haloGroup) {
-        item.haloGroup.visible = false;
-      }
-    }
-
-    if (this.hintTimer > 0) {
-      this.hintTimer -= dt;
-      if (this.hintTimer <= 0) this.hintTypeId = null;
-    }
-
-    // 3. Countdown timer
-    if (this.state === 'playing') {
-      this.timeLeft = Math.max(0, this.timeLeft - dt);
-      const sec = Math.ceil(this.timeLeft);
-      if (sec !== this.lastSecondTick) {
-        this.lastSecondTick = sec;
-        this.emitHud();
-      }
-      if (this.timeLeft <= 0) {
-        this.state = 'lose';
-        sound.playLose();
-        this.cb.onLose({
-          score: this.score,
-          remaining: this.items.filter((it) => !it.removed).length + this.slots.length,
-          timeout: true,
-          canRescue: false,
-        });
-      }
-    }
-
-    // 4. Ambient charcoal breathing & floating ember sparks
-    if (this.emberBoost > 0) {
-      this.emberBoost = Math.max(0, this.emberBoost - dt * 0.65);
-    }
-    const pulse = 1.05 + Math.sin(elapsed * 2.8) * 0.18 + this.emberBoost * 1.1;
-    if (this.animRefs.emberMaterial) {
-      this.animRefs.emberMaterial.emissiveIntensity = pulse;
-    }
-    if (this.animRefs.emberLight) {
-      this.animRefs.emberLight.intensity = 1.9 + pulse * 0.7;
-    }
-    for (const s of this.animRefs.sparks) {
-      s.position.y += dt * s.userData.speed * (1 + this.emberBoost * 2);
-      s.position.x += Math.sin(elapsed * 2.5 + s.userData.drift) * dt * 0.16;
-      const life = Math.max(0, Math.min(1, 1 - (s.position.y - s.userData.baseY) / 2.2));
-      s.material.opacity = life * 0.75;
-      if (s.position.y > s.userData.baseY + 2.2) {
-        s.position.y = s.userData.baseY;
-        s.position.x = (Math.random() - 0.5) * (GRILL_BOUNDS.width - 0.6);
-        s.position.z = (Math.random() - 0.5) * (GRILL_BOUNDS.depth - 0.6);
-      }
-    }
-
-    // 5. Interactive palm-leaf fan wave animation
-    if (this.fanAnim > 0 && this.animRefs.fanGroup) {
-      this.fanAnim = Math.max(0, this.fanAnim - dt * 1.8);
-      const wave = Math.sin(this.fanAnim * Math.PI * 4) * this.fanAnim * 0.28;
-      this.animRefs.fanGroup.rotation.y = 0.24 + wave;
-      this.animRefs.fanGroup.position.y = -0.34 + Math.abs(wave) * 0.55;
-    }
-
-    // 6. Camera shake (juice!)
-    if (this.shakeTime > 0) {
-      this.shakeTime = Math.max(0, this.shakeTime - dt);
-      const mag = this.shakeIntensity * (this.shakeTime * 3.2);
-      this.camera.position.set(
-        this.baseCameraPos.x + (Math.random() - 0.5) * mag,
-        this.baseCameraPos.y + (Math.random() - 0.5) * mag * 0.4,
-        this.baseCameraPos.z + (Math.random() - 0.5) * mag
-      );
-      this.camera.lookAt(this.baseCameraTarget);
-      if (this.shakeTime === 0) {
-        this.shakeIntensity = 0;
-        this.camera.position.copy(this.baseCameraPos);
-        this.camera.lookAt(this.baseCameraTarget);
-      }
-    }
-
-    this.renderer.render(this.scene, this.camera);
   }
 }
