@@ -697,6 +697,28 @@ html, body {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  transition: opacity 0.25s ease;
+}
+
+.hero-goose:not([src]),
+.hero-goose[src=""] {
+  opacity: 0;
+}
+
+.hero-goose-wrap.loading {
+  background: radial-gradient(circle, #fffdf7 45%, #ffe6c2 100%);
+  animation: goosePulse 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes goosePulse {
+  from { transform: scale(0.95); }
+  to { transform: scale(1.04); }
+}
+
+.primary-btn:disabled {
+  opacity: 0.78;
+  cursor: wait;
+  filter: saturate(0.8);
 }
 
 @keyframes modalIn {

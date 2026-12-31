@@ -8,7 +8,7 @@ let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
 const ambientEl = document.getElementById('ambient-bg');
 if (ambientEl) {
   ambientEl.style.backgroundImage =
-    "radial-gradient(circle at 50% 45%, rgba(255, 245, 228, 0.28), rgba(145, 134, 118, 0.62)), url('./sprites/bg_bbq.webp')";
+    "radial-gradient(circle at 50% 45%, rgba(255, 245, 228, 0.28), rgba(145, 134, 118, 0.62)), url('./sprites/bg_bbq.webp?v=7.2')";
   ambientEl.style.backgroundSize = 'cover';
   ambientEl.style.backgroundPosition = 'center';
 }
@@ -84,6 +84,8 @@ function updatePowerBtn(btn, badge, count) {
   btn.classList.toggle('empty', count <= 0);
 }
 
+let modelsLoaded = false;
+
 const game = new GrabGooseGame(gameCanvas, fxCanvas, stagingEl, stageEl, slotCells, {
   onStateChange: (state) => syncOverlays(state),
   onHudUpdate: ({ score, timeLeft, cleared, total, powerups, nextRewardIn }) => {
@@ -126,7 +128,24 @@ const game = new GrabGooseGame(gameCanvas, fxCanvas, stagingEl, stageEl, slotCel
   onIconsReady: (icons) => {
     document.querySelectorAll('[data-goose-icon]').forEach((img) => {
       img.src = icons.goose;
+      img.parentElement?.classList.remove('loading');
     });
+  },
+  onModelsProgress: (done, total) => {
+    const startBtn = document.getElementById('btn-start');
+    if (startBtn && !modelsLoaded) {
+      startBtn.disabled = true;
+      startBtn.textContent = `正在装盘 3D 烤物 ${done}/${total}...`;
+    }
+  },
+  onModelsReady: () => {
+    modelsLoaded = true;
+    const startBtn = document.getElementById('btn-start');
+    if (startBtn) {
+      startBtn.disabled = false;
+      const cfg = LEVELS[selectedLevel];
+      startBtn.textContent = `开始第 ${cfg.id} 关 · ${cfg.name}`;
+    }
   },
   onLose: ({ score, remaining, timeout, canRescue }) => {
     updateBest(score);
@@ -144,14 +163,18 @@ const game = new GrabGooseGame(gameCanvas, fxCanvas, stagingEl, stageEl, slotCel
   },
 });
 
-// Guarantee menu & win goose avatars render from the exact same sculpted 3D icon generator!
+// Pulse hero circle cleanly until the REAL sculpted goose.glb icon arrives (never flash old fallback goose!)
 document.querySelectorAll('[data-goose-icon]').forEach((img) => {
-  img.src = game.icons.goose;
+  img.parentElement?.classList.add('loading');
 });
 
 let selectedLevel = 1;
 const btnStart = document.getElementById('btn-start');
 const levelBtns = Array.from(document.querySelectorAll('.level-btn'));
+if (!modelsLoaded) {
+  btnStart.disabled = true;
+  btnStart.textContent = '正在装盘 3D 烤物 0/10...';
+}
 
 function getLevelTotal(cfg) {
   return Object.values(cfg.groups).reduce((sum, n) => sum + n * 3, 0);
@@ -161,7 +184,10 @@ function selectLevel(idx, { playSfx = false } = {}) {
   selectedLevel = Math.max(0, Math.min(LEVELS.length - 1, idx));
   const cfg = LEVELS[selectedLevel];
   levelBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.level) === selectedLevel));
-  btnStart.textContent = `开始第 ${cfg.id} 关 · ${cfg.name}`;
+  if (modelsLoaded) {
+    btnStart.disabled = false;
+    btnStart.textContent = `开始第 ${cfg.id} 关 · ${cfg.name}`;
+  }
   remainChip.textContent = `剩余 ${getLevelTotal(cfg)}`;
   timerText.textContent = formatTime(cfg.timeSeconds);
   timerPill.classList.remove('urgent');
@@ -186,6 +212,7 @@ levelBtns.forEach((btn) => {
 });
 
 btnStart.addEventListener('click', () => {
+  if (!game.modelsReady) return;
   btnStart.textContent = '正在准备烤架...';
   // Yield one micro-frame so the button feedback paints immediately before 3D physics settle
   requestAnimationFrame(() => {

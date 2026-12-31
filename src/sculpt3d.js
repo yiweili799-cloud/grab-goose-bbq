@@ -4,24 +4,31 @@ import { FOOD_TEX_DATA } from './foodTextures.js';
 
 // All 10 real sculpted 3D GLB models (Hunyuan3D + Tripo + TRELLIS, compressed to ~3.8k tris + 512px WebP PBR!)
 // Sized chunky & bold to match the original reference video's appetizing grill proportions!
+const ASSET_VER = '7.2';
+
 export const GLB_CONFIG = {
-  goose:     { url: './models/goose.glb',     scale: 1.32, rot: [0, 0, 0], sheen: true },
-  chicken:   { url: './models/chicken.glb',   scale: 1.62, rot: [0, 0, 0], clearcoat: 0.62 },
-  corn:      { url: './models/corn.glb',      scale: 1.58, rot: [0, 0, 0], clearcoat: 0.48 },
-  drumstick: { url: './models/drumstick.glb', scale: 1.50, rot: [0, 0, 0], clearcoat: 0.65 },
-  lobster:   { url: './models/lobster.glb',   scale: 1.66, rot: [0, 0, 0], clearcoat: 0.72 },
-  rib:       { url: './models/rib.glb',       scale: 1.54, rot: [0, 0, 0], clearcoat: 0.70 },
-  mushroom:  { url: './models/mushroom.glb',  scale: 0.98, rot: [0, 0, 0], clearcoat: 0.62 },
-  sausage:   { url: './models/sausage.glb',   scale: 1.22, rot: [Math.PI * 0.5, 0, 0], clearcoat: 0.72, tint: 0xffbfa0 },
-  skewer:    { url: './models/skewer.glb',    scale: 1.70, rot: [0, 0, 0], clearcoat: 0.58 },
-  meatball:  { url: './models/meatball.glb',  scale: 1.48, rot: [Math.PI * 0.5, 0, 0], clearcoat: 0.82, fallbackMat: 'meatball' },
+  goose:     { url: `./models/goose.glb?v=${ASSET_VER}`,     scale: 1.32, rot: [0, 0, 0], sheen: true },
+  chicken:   { url: `./models/chicken.glb?v=${ASSET_VER}`,   scale: 1.62, rot: [0, 0, 0], clearcoat: 0.62 },
+  corn:      { url: `./models/corn.glb?v=${ASSET_VER}`,      scale: 1.58, rot: [0, 0, 0], clearcoat: 0.48 },
+  drumstick: { url: `./models/drumstick.glb?v=${ASSET_VER}`, scale: 1.50, rot: [0, 0, 0], clearcoat: 0.65 },
+  lobster:   { url: `./models/lobster.glb?v=${ASSET_VER}`,   scale: 1.66, rot: [0, 0, 0], clearcoat: 0.72 },
+  rib:       { url: `./models/rib.glb?v=${ASSET_VER}`,       scale: 1.54, rot: [0, 0, 0], clearcoat: 0.70 },
+  mushroom:  { url: `./models/mushroom.glb?v=${ASSET_VER}`,  scale: 0.98, rot: [0, 0, 0], clearcoat: 0.62 },
+  sausage:   { url: `./models/sausage.glb?v=${ASSET_VER}`,   scale: 1.22, rot: [Math.PI * 0.5, 0, 0], clearcoat: 0.72, tint: 0xffbfa0 },
+  skewer:    { url: `./models/skewer.glb?v=${ASSET_VER}`,    scale: 1.70, rot: [0, 0, 0], clearcoat: 0.58 },
+  meatball:  { url: `./models/meatball.glb?v=${ASSET_VER}`,  scale: 1.48, rot: [Math.PI * 0.5, 0, 0], clearcoat: 0.82, fallbackMat: 'meatball' },
 };
 
-export async function loadGLBModels(mats = null) {
+export async function loadGLBModels(mats = null, onProgress = null) {
   const loader = new GLTFLoader();
   const models = {};
+  const entries = Object.entries(GLB_CONFIG);
+  let loaded = 0;
+  const total = entries.length;
+  if (onProgress) onProgress(0, total);
+
   await Promise.all(
-    Object.entries(GLB_CONFIG).map(
+    entries.map(
       ([id, cfg]) =>
         new Promise((resolve) => {
           loader.load(
@@ -65,11 +72,15 @@ export async function loadGLBModels(mats = null) {
                 child.receiveShadow = false;
               });
               models[id] = { scene: root, cfg };
+              loaded++;
+              if (onProgress) onProgress(loaded, total);
               resolve();
             },
             undefined,
             (err) => {
               console.warn(`[GLB] Fallback to procedural for ${id}:`, err?.message || err);
+              loaded++;
+              if (onProgress) onProgress(loaded, total);
               resolve();
             }
           );

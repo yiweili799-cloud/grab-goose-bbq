@@ -104,10 +104,10 @@ export class GrabGooseGame {
     this.initThree();
     this.initPhysics();
     this.glbModels = null;
+    this.modelsReady = false;
     this.dirtyFrames = 6;
     this.mats = createSculptMaterials();
-    this.icons = generateSculptedIcons(this.mats, this.glbModels);
-    this.preloadIconImages();
+    this.icons = {};
 
     const refreshIcons = () => {
       this.icons = generateSculptedIcons(this.mats, this.glbModels);
@@ -116,18 +116,6 @@ export class GrabGooseGame {
       this.cb.onSlotsChange(this.slots, null);
       this.dirtyFrames = 6;
     };
-
-    // Once embedded WebP photo textures decode into GPU, refresh crisp 3D icons for menu & tray!
-    this.mats.allReady.then(refreshIcons);
-
-    // Load ALL 10 real sculpted GLB models and hot-swap onto the live pile + icons!
-    loadGLBModels(this.mats).then((models) => {
-      if (Object.keys(models).length === 0) return;
-      this.glbModels = models;
-      this.swapToGLBMeshes();
-      refreshIcons();
-      this.dirtyFrames = 6;
-    });
 
     this.haloMat = new THREE.MeshBasicMaterial({
       color: 0xffe042,
@@ -139,7 +127,23 @@ export class GrabGooseGame {
 
     this.bindEvents();
     this.resize();
-    this.loadLevel(this.levelIndex, { stayMenu: true });
+    this.emitHud();
+    this.cb.onSlotsChange(this.slots, null);
+
+    // Load ALL 10 real sculpted GLB models + fallback textures BEFORE spawning the pile!
+    // Eliminates the confusing "old version flashes first, then turns into new version" issue completely.
+    Promise.all([
+      this.mats.allReady,
+      loadGLBModels(this.mats, (done, total) => {
+        if (this.cb.onModelsProgress) this.cb.onModelsProgress(done, total);
+      }),
+    ]).then(([, models]) => {
+      this.glbModels = models;
+      this.modelsReady = true;
+      refreshIcons();
+      this.loadLevel(this.levelIndex, { stayMenu: this.state === 'menu' });
+      if (this.cb.onModelsReady) this.cb.onModelsReady();
+    });
 
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
