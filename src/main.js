@@ -146,6 +146,7 @@ const game = new GrabGooseGame(gameCanvas, fxCanvas, stagingEl, stageEl, slotCel
       startBtn.disabled = false;
       const cfg = LEVELS[selectedLevel];
       startBtn.textContent = `开始第 ${cfg.id} 关 · ${cfg.name}`;
+      selectLevel(selectedLevel);
     }
   },
   onLose: ({ score, remaining, timeout, canRescue }) => {
@@ -269,3 +270,4 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '3') game.useShuffle();
   if (e.key === 'Escape' || e.key === 'p') game.togglePause();
 });
+
