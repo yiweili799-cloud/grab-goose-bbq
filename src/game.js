@@ -54,8 +54,8 @@ export const LEVELS = [
 const MAX_SLOTS = 7;
 const GROUPS_PER_REWARD = 12; // Tougher reward pace!
 
-// Inner grill bounds mapped to bg_bbq.webp
-const GRILL_W = 5.08;
+// Inner grill bounds mapped to enlarged edge-to-edge bg_bbq.webp
+const GRILL_W = 5.20;
 const GRILL_D = 2.86;
 
 export class GrabGooseGame {
@@ -103,16 +103,30 @@ export class GrabGooseGame {
 
     this.initThree();
     this.initPhysics();
+    this.glbModels = null;
+    this.dirtyFrames = 6;
     this.mats = createSculptMaterials();
-    this.icons = generateSculptedIcons(this.mats);
+    this.icons = generateSculptedIcons(this.mats, this.glbModels);
     this.preloadIconImages();
 
-    // Once embedded WebP photo textures decode into GPU, refresh crisp 3D icons for menu & tray!
-    this.mats.allReady.then(() => {
-      this.icons = generateSculptedIcons(this.mats);
+    const refreshIcons = () => {
+      this.icons = generateSculptedIcons(this.mats, this.glbModels);
       this.preloadIconImages();
       if (this.cb.onIconsReady) this.cb.onIconsReady(this.icons);
       this.cb.onSlotsChange(this.slots, null);
+      this.dirtyFrames = 6;
+    };
+
+    // Once embedded WebP photo textures decode into GPU, refresh crisp 3D icons for menu & tray!
+    this.mats.allReady.then(refreshIcons);
+
+    // Load ALL 10 real sculpted GLB models and hot-swap onto the live pile + icons!
+    loadGLBModels(this.mats).then((models) => {
+      if (Object.keys(models).length === 0) return;
+      this.glbModels = models;
+      this.swapToGLBMeshes();
+      refreshIcons();
+      this.dirtyFrames = 6;
     });
 
     this.haloMat = new THREE.MeshBasicMaterial({
@@ -144,6 +158,7 @@ export class GrabGooseGame {
       canvas: this.canvas,
       antialias: true,
       alpha: true,
+      preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -219,8 +234,10 @@ export class GrabGooseGame {
     this.height = Math.max(1, rect.height);
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
-    const distY = 9.85 * Math.max(1, 1.48 / Math.max(0.9, this.camera.aspect));
-    this.baseCamPos.set(0, Math.min(11.8, distY), 1.32);
+    // Matched to expanded 55%-height canvas centered directly over the huge steel grill grate
+    const distY = 12.1 * Math.max(1, 1.04 / Math.max(0.75, this.camera.aspect));
+    this.baseCamPos.set(0, Math.min(13.8, distY), 1.35);
+    this.baseCamTarget.set(0, 0.25, -0.52);
     this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(this.baseCamTarget);
     this.camera.updateProjectionMatrix();
@@ -229,6 +246,7 @@ export class GrabGooseGame {
     this.fxCanvas.width = Math.round(window.innerWidth * dpr);
     this.fxCanvas.height = Math.round(window.innerHeight * dpr);
     this.fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.dirtyFrames = 4;
   }
 
   bindEvents() {
@@ -569,6 +587,7 @@ export class GrabGooseGame {
       }
     });
     this.rollWakeTimer = 0;
+    this.dirtyFrames = 6;
 
     this.state = stayMenu ? 'menu' : 'playing';
     this.emitHud();
@@ -587,7 +606,7 @@ export class GrabGooseGame {
       linearDamping: 0.22,
       angularDamping: 0.28,
     });
-    body.addShape(new CANNON.Box(new CANNON.Vec3(hx * 0.85, hy * 0.85, hz * 0.85)));
+    body.addShape(new CANNON.Box(new CANNON.Vec3(hx * 0.96, hy * 0.96, hz * 0.96)));
     body.position.set(x, y, z);
     body.quaternion.setFromEuler(
       (Math.random() - 0.5) * 0.45,
@@ -1117,8 +1136,15 @@ export class GrabGooseGame {
     const halfD = GRILL_D * 0.5 - 0.34;
     const elapsed = now * 0.001;
 
+    let shouldRender = this.dirtyFrames > 0
+      || (this.state === 'playing' && this.rollWakeTimer > 0)
+      || this.isPeeking !== this._lastPeeking
+      || this.pressedItem !== this._lastPressed;
+
+    let liveCount = 0;
     for (const item of this.items) {
       if (item.removed || item.inStaging || !item.body) continue;
+      liveCount++;
 
       if (Math.abs(item.body.position.x) > halfW) {
         item.body.position.x = Math.sign(item.body.position.x) * halfW;
@@ -1133,23 +1159,44 @@ export class GrabGooseGame {
         item.body.velocity.y = 0;
       }
 
-      item.mesh.position.copy(item.body.position);
-      item.mesh.quaternion.copy(item.body.quaternion);
+      if (this.rollWakeTimer > 0 || this.dirtyFrames > 0) {
+        item.mesh.position.copy(item.body.position);
+        item.mesh.quaternion.copy(item.body.quaternion);
+      }
 
-      item.scale += (item.scaleTarget - item.scale) * Math.min(1, dt * 18);
-      item.mesh.scale.setScalar(item.scale);
+      if (Math.abs(item.scaleTarget - item.scale) > 0.002) {
+        item.scale += (item.scaleTarget - item.scale) * Math.min(1, dt * 18);
+        item.mesh.scale.setScalar(item.scale);
+        shouldRender = true;
+      }
 
       if (item.glowTimer > 0) {
         item.glowTimer = Math.max(0, item.glowTimer - dt);
         if (Math.sin(elapsed * 18) > -0.15) this.showHalo(item);
         else this.clearHalo(item);
+        shouldRender = true;
       } else if (item !== this.pressedItem && !this.peekHintItems.includes(item)) {
         this.clearHalo(item);
       }
     }
 
-    this.renderer.render(this.scene, this.camera);
-    this.renderFxCanvas(dt);
+    if (liveCount !== this._lastLiveCount) {
+      this._lastLiveCount = liveCount;
+      shouldRender = true;
+    }
+    this._lastPeeking = this.isPeeking;
+    this._lastPressed = this.pressedItem;
+
+    if (shouldRender) {
+      this.renderer.render(this.scene, this.camera);
+      if (this.dirtyFrames > 0) this.dirtyFrames--;
+    }
+
+    const hasFx = this.flyers.length > 0 || this.particles.length > 0 || this.popTexts.length > 0;
+    if (hasFx || this._hadFx) {
+      this.renderFxCanvas(dt);
+      this._hadFx = hasFx;
+    }
   }
 
   renderFxCanvas(dt) {

@@ -2,17 +2,22 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FOOD_TEX_DATA } from './foodTextures.js';
 
-// Real Hunyuan3D / AI-generated sculpted GLB models (compressed to ~3.8k tris + 512px WebP PBR!)
-// Any item not listed here gracefully falls back to the photographic PBR procedural mesh.
+// All 10 real sculpted 3D GLB models (Hunyuan3D + Tripo + TRELLIS, compressed to ~3.8k tris + 512px WebP PBR!)
+// Sized chunky & bold to match the original reference video's appetizing grill proportions!
 export const GLB_CONFIG = {
-  goose:     { url: './models/goose.glb',     scale: 1.08, rot: [0, 0, 0], sheen: true },
-  chicken:   { url: './models/chicken.glb',   scale: 1.32, rot: [0, 0, 0], clearcoat: 0.62 },
-  corn:      { url: './models/corn.glb',      scale: 1.24, rot: [0, 0, 0], clearcoat: 0.45 },
-  drumstick: { url: './models/drumstick.glb', scale: 1.18, rot: [0, 0, 0], clearcoat: 0.65 },
-  lobster:   { url: './models/lobster.glb',   scale: 1.34, rot: [0, 0, 0], clearcoat: 0.72 },
+  goose:     { url: './models/goose.glb',     scale: 1.12, rot: [0, 0, 0], sheen: true },
+  chicken:   { url: './models/chicken.glb',   scale: 1.36, rot: [0, 0, 0], clearcoat: 0.62 },
+  corn:      { url: './models/corn.glb',      scale: 1.34, rot: [0, 0, 0], clearcoat: 0.48 },
+  drumstick: { url: './models/drumstick.glb', scale: 1.28, rot: [0, 0, 0], clearcoat: 0.65 },
+  lobster:   { url: './models/lobster.glb',   scale: 1.40, rot: [0, 0, 0], clearcoat: 0.72 },
+  rib:       { url: './models/rib.glb',       scale: 1.36, rot: [0, 0, 0], clearcoat: 0.70 },
+  mushroom:  { url: './models/mushroom.glb',  scale: 0.88, rot: [0, 0, 0], clearcoat: 0.62 },
+  sausage:   { url: './models/sausage.glb',   scale: 0.96, rot: [Math.PI * 0.5, 0, 0], clearcoat: 0.72, tint: 0xffbfa0 },
+  skewer:    { url: './models/skewer.glb',    scale: 1.48, rot: [0, 0, 0], clearcoat: 0.58 },
+  meatball:  { url: './models/meatball.glb',  scale: 1.28, rot: [Math.PI * 0.5, 0, 0], clearcoat: 0.82, fallbackMat: 'meatball' },
 };
 
-export async function loadGLBModels() {
+export async function loadGLBModels(mats = null) {
   const loader = new GLTFLoader();
   const models = {};
   await Promise.all(
@@ -25,6 +30,13 @@ export async function loadGLBModels() {
               const root = gltf.scene;
               root.traverse((child) => {
                 if (!child.isMesh) return;
+                // Untextured sculpt (meatball.glb): dress it in our rich golden-caramelized sesame glaze + bump map!
+                if (cfg.fallbackMat && mats && mats[cfg.fallbackMat]) {
+                  child.material = mats[cfg.fallbackMat];
+                  child.castShadow = false;
+                  child.receiveShadow = false;
+                  return;
+                }
                 const oldMat = child.material;
                 if (oldMat && oldMat.map) {
                   oldMat.map.colorSpace = THREE.SRGBColorSpace;
@@ -32,7 +44,11 @@ export async function loadGLBModels() {
                 }
                 // Upgrade AI PBR material so food NEVER looks dark/metallic and gleams warmly!
                 const phys = new THREE.MeshPhysicalMaterial({
-                  color: oldMat?.color ? oldMat.color.clone() : new THREE.Color(0xffffff),
+                  color: cfg.tint
+                    ? new THREE.Color(cfg.tint)
+                    : oldMat?.color
+                      ? oldMat.color.clone()
+                      : new THREE.Color(0xffffff),
                   map: oldMat?.map || null,
                   normalMap: oldMat?.normalMap || null,
                   normalScale: new THREE.Vector2(0.85, 0.85),
