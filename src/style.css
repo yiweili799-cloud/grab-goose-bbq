@@ -86,10 +86,10 @@ html, body {
 /* Interactive palm-leaf fan hotspot */
 .fan-hotspot {
   position: absolute;
-  left: 8%;
-  top: 10%;
-  width: 32%;
-  height: 20%;
+  left: 18%;
+  top: 7%;
+  width: 26%;
+  height: 15%;
   background: transparent;
   border: none;
   cursor: pointer;
@@ -97,13 +97,13 @@ html, body {
   border-radius: 50%;
 }
 
-/* Soft breathing charcoal glow over the enlarged grate */
+/* Soft breathing charcoal glow over the massive XL grate */
 .ember-glow {
   position: absolute;
-  left: 8%;
-  top: 44%;
-  width: 84%;
-  height: 24%;
+  left: 6%;
+  top: 34%;
+  width: 88%;
+  height: 31%;
   background: radial-gradient(ellipse at center, rgba(255, 118, 32, 0.28) 0%, rgba(255, 68, 12, 0.08) 55%, transparent 78%);
   pointer-events: none;
   z-index: 3;
@@ -123,10 +123,10 @@ html, body {
 /* Subtle rising warm grill steam */
 .steam-layer {
   position: absolute;
-  left: 6%;
-  top: 38%;
-  width: 88%;
-  height: 32%;
+  left: 5%;
+  top: 28%;
+  width: 90%;
+  height: 39%;
   pointer-events: none;
   z-index: 12;
   overflow: hidden;
@@ -152,7 +152,7 @@ html, body {
 .staging-bar {
   position: absolute;
   left: 10%;
-  top: 29%;
+  top: 22.5%;
   width: 80%;
   height: 7.4%;
   display: flex;
@@ -196,13 +196,13 @@ html, body {
   pointer-events: none;
 }
 
-/* Enlarged transparent 3D WebGL Canvas with generous vertical headroom so zero items ever clip! */
+/* Huge transparent 3D WebGL Canvas dead-centered on the XL grate (31%-66%) with generous headroom! */
 .game-canvas {
   position: absolute;
   left: 0%;
-  top: 24%;
+  top: 18%;
   width: 100%;
-  height: 55%;
+  height: 61%;
   z-index: 8;
   touch-action: none;
   cursor: grab;

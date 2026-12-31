@@ -54,9 +54,9 @@ export const LEVELS = [
 const MAX_SLOTS = 7;
 const GROUPS_PER_REWARD = 12; // Tougher reward pace!
 
-// Inner grill bounds mapped to enlarged edge-to-edge bg_bbq.webp
-const GRILL_W = 5.20;
-const GRILL_D = 2.86;
+// Inner grill bounds mapped tightly inside the massive XL steel wire grate
+const GRILL_W = 4.30;
+const GRILL_D = 3.28;
 
 export class GrabGooseGame {
   constructor(canvas, fxCanvas, stagingEl, stageEl, slotCells, callbacks) {
@@ -234,10 +234,10 @@ export class GrabGooseGame {
     this.height = Math.max(1, rect.height);
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
-    // Matched to expanded 55%-height canvas centered directly over the huge steel grill grate
-    const distY = 12.1 * Math.max(1, 1.04 / Math.max(0.75, this.camera.aspect));
-    this.baseCamPos.set(0, Math.min(13.8, distY), 1.35);
-    this.baseCamTarget.set(0, 0.25, -0.52);
+    // Matched to dead-centered 61%-height canvas over the massive XL steel grill grate
+    const distY = 13.4 * Math.max(1, 0.92 / Math.max(0.68, this.camera.aspect));
+    this.baseCamPos.set(0, Math.min(15.2, distY), 1.0);
+    this.baseCamTarget.set(0, 0.25, -0.22);
     this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(this.baseCamTarget);
     this.camera.updateProjectionMatrix();
@@ -555,10 +555,10 @@ export class GrabGooseGame {
 
     // Spawn in neat layered height bands inside the grill grate
     pool.forEach((typeId, idx) => {
-      const layer = Math.floor(idx / 16);
-      const x = (Math.random() - 0.5) * (GRILL_W - 1.0);
-      const z = (Math.random() - 0.5) * (GRILL_D - 0.85);
-      const y = 0.48 + layer * 0.55 + Math.random() * 0.16;
+      const layer = Math.floor(idx / 20);
+      const x = (Math.random() - 0.5) * (GRILL_W - 0.9);
+      const z = (Math.random() - 0.5) * (GRILL_D - 0.8);
+      const y = 0.42 + layer * 0.40 + Math.random() * 0.14;
       this.spawn3DItem(typeId, x, y, z);
     });
 
@@ -606,7 +606,7 @@ export class GrabGooseGame {
       linearDamping: 0.22,
       angularDamping: 0.28,
     });
-    body.addShape(new CANNON.Box(new CANNON.Vec3(hx * 0.96, hy * 0.96, hz * 0.96)));
+    body.addShape(new CANNON.Box(new CANNON.Vec3(hx * 0.96, hy * 0.85, hz * 0.96)));
     body.position.set(x, y, z);
     body.quaternion.setFromEuler(
       (Math.random() - 0.5) * 0.45,
