@@ -22,37 +22,40 @@ export const LEVELS = [
   {
     id: 1,
     name: '热身开烤',
-    timeSeconds: 240,
-    // 22 groups * 3 = 66 items
-    groups: { goose: 2, chicken: 3, corn: 3, lobster: 3, sausage: 3, skewer: 3, mushroom: 3, meatball: 2 },
+    timeSeconds: 210,
+    // 30 groups * 3 = 90 items (all 10 types!)
+    groups: {
+      goose: 2, chicken: 3, corn: 3, lobster: 3, sausage: 3,
+      skewer: 3, drumstick: 3, rib: 3, mushroom: 3, meatball: 4,
+    },
     powerups: { remove: 1, magnet: 1, shuffle: 1 },
   },
   {
     id: 2,
     name: '烧烤地狱',
-    timeSeconds: 480,
-    // 42 groups * 3 = 126 items
+    timeSeconds: 390,
+    // 52 groups * 3 = 156 items
     groups: {
-      goose: 3, chicken: 4, corn: 4, lobster: 4, sausage: 5,
-      skewer: 5, drumstick: 4, rib: 4, mushroom: 4, meatball: 5,
+      goose: 4, chicken: 5, corn: 5, lobster: 5, sausage: 6,
+      skewer: 6, drumstick: 5, rib: 5, mushroom: 5, meatball: 6,
     },
-    powerups: { remove: 1, magnet: 1, shuffle: 1 },
+    powerups: { remove: 1, magnet: 0, shuffle: 1 },
   },
   {
     id: 3,
     name: '终极鹅王',
-    timeSeconds: 600,
-    // 56 groups * 3 = 168 items
+    timeSeconds: 480,
+    // 70 groups * 3 = 210 items
     groups: {
-      goose: 4, chicken: 6, corn: 6, lobster: 6, sausage: 6,
-      skewer: 6, drumstick: 6, rib: 5, mushroom: 5, meatball: 6,
+      goose: 6, chicken: 7, corn: 7, lobster: 7, sausage: 8,
+      skewer: 8, drumstick: 7, rib: 7, mushroom: 6, meatball: 7,
     },
-    powerups: { remove: 1, magnet: 1, shuffle: 1 },
+    powerups: { remove: 0, magnet: 0, shuffle: 1 },
   },
 ];
 
 const MAX_SLOTS = 7;
-const GROUPS_PER_REWARD = 12; // Tougher reward pace!
+const GROUPS_PER_REWARD = 15; // Tougher reward pace!
 
 // Inner grill bounds mapped tightly inside the massive XL steel wire grate
 const GRILL_W = 4.30;
@@ -73,7 +76,7 @@ export class GrabGooseGame {
     this.score = 0;
     this.combo = 0;
     this.lastMatchTime = 0;
-    this.timeLeft = 480;
+    this.timeLeft = 390;
     this.totalItems = 0;
     this.clearedItems = 0;
     this.triplesCleared = 0;
@@ -561,10 +564,10 @@ export class GrabGooseGame {
 
     // Spawn in neat layered height bands inside the grill grate
     pool.forEach((typeId, idx) => {
-      const layer = Math.floor(idx / 20);
-      const x = (Math.random() - 0.5) * (GRILL_W - 0.9);
-      const z = (Math.random() - 0.5) * (GRILL_D - 0.8);
-      const y = 0.42 + layer * 0.40 + Math.random() * 0.14;
+      const layer = Math.floor(idx / 24);
+      const x = (Math.random() - 0.5) * (GRILL_W - 0.85);
+      const z = (Math.random() - 0.5) * (GRILL_D - 0.78);
+      const y = 0.40 + layer * 0.35 + Math.random() * 0.14;
       this.spawn3DItem(typeId, x, y, z);
     });
 
