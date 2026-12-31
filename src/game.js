@@ -13,6 +13,7 @@ import {
   createSculptMaterials,
   buildSculptedItem,
   generateSculptedIcons,
+  loadGLBModels,
 } from './sculpt3d.js';
 
 export { ITEM_DEFS, ITEM_MAP };
@@ -149,21 +150,21 @@ export class GrabGooseGame {
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.09;
     // Strictly NO cast shadows as requested!
     this.renderer.shadowMap.enabled = false;
 
     this.scene = new THREE.Scene();
 
     // Warm appetizing night-market BBQ studio lighting -> glistening oil highlights, ZERO cast shadows!
-    const hemi = new THREE.HemisphereLight(0xfff5e4, 0xdca874, 1.18);
+    const hemi = new THREE.HemisphereLight(0xfff6e8, 0xe0b080, 1.32);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffe9c7, 1.4);
+    const keyLight = new THREE.DirectionalLight(0xfff0d4, 1.48);
     keyLight.position.set(2.8, 10, 4.4);
     this.scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffb878, 0.56);
+    const rimLight = new THREE.DirectionalLight(0xffc288, 0.6);
     rimLight.position.set(-3.0, 4.8, -4.0);
     this.scene.add(rimLight);
 
@@ -434,20 +435,52 @@ export class GrabGooseGame {
       item.haloGroup.visible = true;
       return;
     }
+    const cloneHierarchy = (src) => {
+      if (src.isMesh && !src.userData.isHalo && src.geometry) {
+        const clone = new THREE.Mesh(src.geometry, this.haloMat);
+        clone.position.copy(src.position);
+        clone.rotation.copy(src.rotation);
+        clone.scale.copy(src.scale).multiplyScalar(1.09);
+        clone.userData.isHalo = true;
+        return clone;
+      }
+      const grp = new THREE.Group();
+      grp.position.copy(src.position);
+      grp.rotation.copy(src.rotation);
+      grp.scale.copy(src.scale);
+      grp.userData.isHalo = true;
+      for (const c of src.children) {
+        if (!c.userData.isHalo) grp.add(cloneHierarchy(c));
+      }
+      return grp;
+    };
     const group = new THREE.Group();
     group.userData.isHalo = true;
-    item.mesh.traverse((child) => {
-      if (child.isMesh && !child.userData.isHalo && child.geometry) {
-        const clone = new THREE.Mesh(child.geometry, this.haloMat);
-        clone.position.copy(child.position);
-        clone.rotation.copy(child.rotation);
-        clone.scale.copy(child.scale).multiplyScalar(1.13);
-        clone.userData.isHalo = true;
-        group.add(clone);
-      }
-    });
+    for (const c of item.mesh.children) {
+      if (!c.userData.isHalo) group.add(cloneHierarchy(c));
+    }
     item.haloGroup = group;
     item.mesh.add(group);
+  }
+
+  swapToGLBMeshes() {
+    if (!this.glbModels) return;
+    for (const item of this.items) {
+      if (item.removed || !this.glbModels[item.typeId]) continue;
+      const oldMesh = item.mesh;
+      const newMesh = buildSculptedItem(item.typeId, this.mats, this.glbModels);
+      if (oldMesh) {
+        newMesh.position.copy(oldMesh.position);
+        newMesh.quaternion.copy(oldMesh.quaternion);
+        newMesh.scale.copy(oldMesh.scale);
+        this.scene.remove(oldMesh);
+      }
+      item.haloGroup = null;
+      item.peekCloned = false;
+      item.origMaterials = null;
+      item.mesh = newMesh;
+      this.scene.add(newMesh);
+    }
   }
 
   clearHalo(item) {
@@ -544,7 +577,7 @@ export class GrabGooseGame {
 
   spawn3DItem(typeId, x, y, z) {
     const def = ITEM_MAP[typeId];
-    const mesh = buildSculptedItem(typeId, this.mats);
+    const mesh = buildSculptedItem(typeId, this.mats, this.glbModels);
     this.scene.add(mesh);
 
     const [hx, hy, hz] = def.colSize;

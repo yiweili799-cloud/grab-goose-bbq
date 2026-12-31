@@ -1,7 +1,69 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FOOD_TEX_DATA } from './foodTextures.js';
 
-// v5.0 Mouthwatering photographic-PBR 3D sculpted BBQ items
+// Real Hunyuan3D / AI-generated sculpted GLB models (compressed to ~3.8k tris + 512px WebP PBR!)
+// Any item not listed here gracefully falls back to the photographic PBR procedural mesh.
+export const GLB_CONFIG = {
+  goose:     { url: './models/goose.glb',     scale: 1.08, rot: [0, 0, 0], sheen: true },
+  chicken:   { url: './models/chicken.glb',   scale: 1.32, rot: [0, 0, 0], clearcoat: 0.62 },
+  corn:      { url: './models/corn.glb',      scale: 1.24, rot: [0, 0, 0], clearcoat: 0.45 },
+  drumstick: { url: './models/drumstick.glb', scale: 1.18, rot: [0, 0, 0], clearcoat: 0.65 },
+  lobster:   { url: './models/lobster.glb',   scale: 1.34, rot: [0, 0, 0], clearcoat: 0.72 },
+};
+
+export async function loadGLBModels() {
+  const loader = new GLTFLoader();
+  const models = {};
+  await Promise.all(
+    Object.entries(GLB_CONFIG).map(
+      ([id, cfg]) =>
+        new Promise((resolve) => {
+          loader.load(
+            cfg.url,
+            (gltf) => {
+              const root = gltf.scene;
+              root.traverse((child) => {
+                if (!child.isMesh) return;
+                const oldMat = child.material;
+                if (oldMat && oldMat.map) {
+                  oldMat.map.colorSpace = THREE.SRGBColorSpace;
+                  oldMat.map.anisotropy = 4;
+                }
+                // Upgrade AI PBR material so food NEVER looks dark/metallic and gleams warmly!
+                const phys = new THREE.MeshPhysicalMaterial({
+                  color: oldMat?.color ? oldMat.color.clone() : new THREE.Color(0xffffff),
+                  map: oldMat?.map || null,
+                  normalMap: oldMat?.normalMap || null,
+                  normalScale: new THREE.Vector2(0.85, 0.85),
+                  metalness: 0.0,
+                  roughness: cfg.sheen ? 0.68 : 0.42,
+                  clearcoat: cfg.clearcoat || 0.0,
+                  clearcoatRoughness: 0.22,
+                  sheen: cfg.sheen ? 0.4 : 0.0,
+                  sheenRoughness: 0.75,
+                  sheenColor: new THREE.Color(0xfff5e6),
+                });
+                child.material = phys;
+                child.castShadow = false;
+                child.receiveShadow = false;
+              });
+              models[id] = { scene: root, cfg };
+              resolve();
+            },
+            undefined,
+            (err) => {
+              console.warn(`[GLB] Fallback to procedural for ${id}:`, err?.message || err);
+              resolve();
+            }
+          );
+        })
+    )
+  );
+  return models;
+}
+
+// v5.0 Mouthwatering photographic-PBR 3D sculpted BBQ items (used for items without GLB yet)
 // Combines smooth organic 3D geometry (Lathe + Tube + organic vertex ripple)
 // with real macro food photography textures, auto-derived bump maps, and glossy oil clearcoat!
 export const ITEM_DEFS = [
@@ -254,9 +316,18 @@ function organicWobble(geo, amount = 0.03, freq = 3.2) {
   return geo;
 }
 
-export function buildSculptedItem(typeId, mats) {
+export function buildSculptedItem(typeId, mats, glbModels = null) {
   const g = new THREE.Group();
   g.name = `sculpt_${typeId}`;
+
+  if (glbModels && glbModels[typeId]) {
+    const { scene, cfg } = glbModels[typeId];
+    const clone = scene.clone(true);
+    clone.scale.setScalar(cfg.scale || 1.0);
+    if (cfg.rot) clone.rotation.set(cfg.rot[0], cfg.rot[1], cfg.rot[2]);
+    g.add(clone);
+    return g;
+  }
 
   switch (typeId) {
     case 'goose': {
@@ -591,7 +662,7 @@ export function buildSculptedItem(typeId, mats) {
   return g;
 }
 
-export function generateSculptedIcons(mats) {
+export function generateSculptedIcons(mats, glbModels = null) {
   const icons = {};
   const size = 160;
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
@@ -599,22 +670,22 @@ export function generateSculptedIcons(mats) {
   renderer.setPixelRatio(1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.08;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 20);
 
-  scene.add(new THREE.HemisphereLight(0xfff5e4, 0xdca874, 1.25));
-  const key = new THREE.DirectionalLight(0xffe9c7, 1.35);
+  scene.add(new THREE.HemisphereLight(0xfff6e8, 0xe0b080, 1.35));
+  const key = new THREE.DirectionalLight(0xfff0d4, 1.45);
   key.position.set(2.5, 5, 3.5);
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xffb878, 0.45);
+  const rim = new THREE.DirectionalLight(0xffc288, 0.55);
   rim.position.set(-2.5, 2.5, -2.5);
   scene.add(rim);
 
   for (const def of ITEM_DEFS) {
     const holder = new THREE.Group();
-    const mesh = buildSculptedItem(def.id, mats);
+    const mesh = buildSculptedItem(def.id, mats, glbModels);
 
     let fill = 1.28;
     if (def.id === 'goose') {
