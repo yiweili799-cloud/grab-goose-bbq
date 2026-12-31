@@ -84,6 +84,7 @@ export class GrabGooseGame {
     this.slots = [];
     this.stagingItems = [];
     this.nextUid = 1;
+    this.levelGeneration = 0;
     this.pressedItem = null;
     this.rollWakeTimer = 0; // Physics stays 100% frozen when 0!
 
@@ -512,6 +513,7 @@ export class GrabGooseGame {
   }
 
   clearItems() {
+    this.levelGeneration++;
     this.endPeek();
     for (const item of this.items) {
       if (item.mesh) this.scene.remove(item.mesh);
@@ -773,7 +775,9 @@ export class GrabGooseGame {
       this.spawnMatchVfx(indices, points, isGoose);
       this.cb.onSlotsChange(this.slots, null);
 
+      const generation = this.levelGeneration;
       setTimeout(() => {
+        if (generation !== this.levelGeneration) return;
         this.slots = this.slots.filter((s) => !triple.includes(s));
         this.cb.onSlotsChange(this.slots, null);
         this.emitHud();
@@ -993,9 +997,7 @@ export class GrabGooseGame {
     sound.playMagnet();
 
     const picks = available.filter((i) => i.typeId === targetType).slice(0, needed);
-    picks.forEach((it, idx) => {
-      setTimeout(() => this.collectItem(it, { fromMagnet: true }), idx * 75);
-    });
+    picks.forEach((it) => this.collectItem(it, { fromMagnet: true }));
 
     this.emitHud();
     return true;
@@ -1051,6 +1053,7 @@ export class GrabGooseGame {
     sound.startBgm();
     this.loadLevel(levelIdx, { stayMenu: false });
     this.state = 'playing';
+    this.lastFrame = performance.now();
     this.cb.onStateChange('playing');
   }
 
@@ -1060,7 +1063,9 @@ export class GrabGooseGame {
       this.cb.onStateChange('paused');
     } else if (this.state === 'paused') {
       this.state = 'playing';
+      this.lastFrame = performance.now();
       this.cb.onStateChange('playing');
+      this.checkWinOrLose();
     }
   }
 
@@ -1069,6 +1074,7 @@ export class GrabGooseGame {
     sound.startBgm();
     this.loadLevel(this.levelIndex, { stayMenu: false });
     this.state = 'playing';
+    this.lastFrame = performance.now();
     this.cb.onStateChange('playing');
   }
 
@@ -1086,7 +1092,8 @@ export class GrabGooseGame {
 
   loop(now) {
     requestAnimationFrame(this.loop);
-    const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+    const elapsedSeconds = Math.max(0, (now - this.lastFrame) / 1000);
+    const dt = Math.min(0.05, elapsedSeconds);
     this.lastFrame = now;
 
     const rect = this.canvas.getBoundingClientRect();
@@ -1095,10 +1102,11 @@ export class GrabGooseGame {
     }
 
     if (this.state === 'playing') {
-      this.secAccum += dt;
+      this.secAccum += elapsedSeconds;
       if (this.secAccum >= 1) {
-        this.secAccum -= 1;
-        this.timeLeft = Math.max(0, this.timeLeft - 1);
+        const elapsedWholeSeconds = Math.floor(this.secAccum);
+        this.secAccum -= elapsedWholeSeconds;
+        this.timeLeft = Math.max(0, this.timeLeft - elapsedWholeSeconds);
         this.emitHud();
         if (this.timeLeft <= 0) {
           this.state = 'lose';
@@ -1309,3 +1317,4 @@ export class GrabGooseGame {
     }
   }
 }
+
