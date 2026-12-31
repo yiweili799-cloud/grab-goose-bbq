@@ -123,6 +123,11 @@ const game = new GrabGooseGame(gameCanvas, fxCanvas, stagingEl, stageEl, slotCel
     document.getElementById('btn-next-level').style.display = hasNext ? 'block' : 'none';
     syncOverlays('win');
   },
+  onIconsReady: (icons) => {
+    document.querySelectorAll('[data-goose-icon]').forEach((img) => {
+      img.src = icons.goose;
+    });
+  },
   onLose: ({ score, remaining, timeout, canRescue }) => {
     updateBest(score);
     document.getElementById('lose-badge').textContent = timeout ? '时间到' : '槽位已满';

@@ -54,8 +54,8 @@ const MAX_SLOTS = 7;
 const GROUPS_PER_REWARD = 12; // Tougher reward pace!
 
 // Inner grill bounds mapped to bg_bbq.webp
-const GRILL_W = 5.45;
-const GRILL_D = 3.15;
+const GRILL_W = 5.08;
+const GRILL_D = 2.86;
 
 export class GrabGooseGame {
   constructor(canvas, fxCanvas, stagingEl, stageEl, slotCells, callbacks) {
@@ -106,6 +106,14 @@ export class GrabGooseGame {
     this.icons = generateSculptedIcons(this.mats);
     this.preloadIconImages();
 
+    // Once embedded WebP photo textures decode into GPU, refresh crisp 3D icons for menu & tray!
+    this.mats.allReady.then(() => {
+      this.icons = generateSculptedIcons(this.mats);
+      this.preloadIconImages();
+      if (this.cb.onIconsReady) this.cb.onIconsReady(this.icons);
+      this.cb.onSlotsChange(this.slots, null);
+    });
+
     this.haloMat = new THREE.MeshBasicMaterial({
       color: 0xffe042,
       side: THREE.BackSide,
@@ -141,22 +149,22 @@ export class GrabGooseGame {
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.98;
+    this.renderer.toneMappingExposure = 1.06;
     // Strictly NO cast shadows as requested!
     this.renderer.shadowMap.enabled = false;
 
     this.scene = new THREE.Scene();
 
-    // Balanced bright studio lighting -> vivid sculpted volume on geese & meats, ZERO cast shadows
-    const hemi = new THREE.HemisphereLight(0xfffaf0, 0xe8d5bf, 1.15);
+    // Warm appetizing night-market BBQ studio lighting -> glistening oil highlights, ZERO cast shadows!
+    const hemi = new THREE.HemisphereLight(0xfff5e4, 0xdca874, 1.18);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
-    keyLight.position.set(2.8, 10, 4.2);
+    const keyLight = new THREE.DirectionalLight(0xffe9c7, 1.4);
+    keyLight.position.set(2.8, 10, 4.4);
     this.scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffdfb4, 0.45);
-    rimLight.position.set(-3.2, 5.5, -4.0);
+    const rimLight = new THREE.DirectionalLight(0xffb878, 0.56);
+    rimLight.position.set(-3.0, 4.8, -4.0);
     this.scene.add(rimLight);
 
     this.camera = new THREE.PerspectiveCamera(32, 1.35, 0.5, 40);
@@ -210,8 +218,8 @@ export class GrabGooseGame {
     this.height = Math.max(1, rect.height);
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
-    const distY = 9.45 * Math.max(1, 1.48 / Math.max(0.9, this.camera.aspect));
-    this.baseCamPos.set(0, Math.min(11.4, distY), 1.32);
+    const distY = 9.85 * Math.max(1, 1.48 / Math.max(0.9, this.camera.aspect));
+    this.baseCamPos.set(0, Math.min(11.8, distY), 1.32);
     this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(this.baseCamTarget);
     this.camera.updateProjectionMatrix();
