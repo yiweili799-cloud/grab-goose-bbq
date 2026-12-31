@@ -203,7 +203,7 @@ export class GrabGooseGame {
     });
     this.world.allowSleep = true;
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
-    this.world.solver.iterations = 7;
+    this.world.solver.iterations = 5;
 
     this.physMat = new CANNON.Material('food');
     const contact = new CANNON.ContactMaterial(this.physMat, this.physMat, {
@@ -567,7 +567,7 @@ export class GrabGooseGame {
     });
 
     // Pre-settle pile BEFORE showing, then put ALL bodies to sleep -> 100% STILL until clicked!
-    for (let s = 0; s < 105; s++) {
+    for (let s = 0; s < 75; s++) {
       this.world.step(1 / 60);
     }
 

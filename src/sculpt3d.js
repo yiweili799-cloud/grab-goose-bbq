@@ -4,7 +4,7 @@ import { FOOD_TEX_DATA } from './foodTextures.js';
 
 // All 10 real sculpted 3D GLB models (Hunyuan3D + Tripo + TRELLIS, compressed to ~3.8k tris + 512px WebP PBR!)
 // Sized chunky & bold to match the original reference video's appetizing grill proportions!
-const ASSET_VER = '7.2';
+const ASSET_VER = '8.0';
 
 export const GLB_CONFIG = {
   goose:     { url: `./models/goose.glb?v=${ASSET_VER}`,     scale: 1.32, rot: [0, 0, 0], sheen: true },
@@ -109,6 +109,9 @@ export const ITEM_DEFS = [
 export const ITEM_MAP = Object.fromEntries(ITEM_DEFS.map((d) => [d.id, d]));
 
 function loadTextureWithBump(dataUrl, { repeatX = 1, repeatY = 1, wrap = false } = {}) {
+  if (!dataUrl) {
+    return { colorTex: null, bumpTex: null, ready: Promise.resolve() };
+  }
   const img = new Image();
   const colorTex = new THREE.Texture(img);
   colorTex.colorSpace = THREE.SRGBColorSpace;
@@ -691,7 +694,7 @@ export function buildSculptedItem(typeId, mats, glbModels = null) {
 
 export function generateSculptedIcons(mats, glbModels = null) {
   const icons = {};
-  const size = 160;
+  const size = 128;
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(size, size);
   renderer.setPixelRatio(1);

@@ -8,7 +8,7 @@ let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
 const ambientEl = document.getElementById('ambient-bg');
 if (ambientEl) {
   ambientEl.style.backgroundImage =
-    "radial-gradient(circle at 50% 45%, rgba(255, 245, 228, 0.28), rgba(145, 134, 118, 0.62)), url('./sprites/bg_bbq.webp?v=7.2')";
+    "radial-gradient(circle at 50% 45%, rgba(255, 245, 228, 0.28), rgba(145, 134, 118, 0.62)), url('./sprites/bg_bbq.webp?v=8.0')";
   ambientEl.style.backgroundSize = 'cover';
   ambientEl.style.backgroundPosition = 'center';
 }
@@ -134,8 +134,9 @@ const game = new GrabGooseGame(gameCanvas, fxCanvas, stagingEl, stageEl, slotCel
   onModelsProgress: (done, total) => {
     const startBtn = document.getElementById('btn-start');
     if (startBtn && !modelsLoaded) {
+      const pct = Math.round((done / Math.max(1, total)) * 100);
       startBtn.disabled = true;
-      startBtn.textContent = `正在装盘 3D 烤物 ${done}/${total}...`;
+      startBtn.textContent = `加载烤物 ${pct}% (${done}/${total})`;
     }
   },
   onModelsReady: () => {
